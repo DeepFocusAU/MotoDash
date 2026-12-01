@@ -14,6 +14,7 @@
 #include "ble_link.h"
 #include "taps.h"
 #include "wifi_ota.h"
+#include "log_server.h"
 
 #include "selftest.h"
 
@@ -122,8 +123,8 @@ static void printStatus(uint32_t now) {
     Serial.printf("# ADC  IO33=%umV IO34=%umV IO35=%umV IO36=%umV IO39=%umV\n",
                   analogReadMilliVolts(33), analogReadMilliVolts(34), analogReadMilliVolts(35),
                   analogReadMilliVolts(36), analogReadMilliVolts(39));
-    Serial.printf("# SD %s  file=%s size=%lukB dropped=%lu\n", sdLog.stateName(), sdLog.fileName(),
-                  (unsigned long)sdLog.kBytes(), (unsigned long)sdLog.dropped());
+    Serial.printf("# SD %s  file=%s size=%lukB dropped=%lu old-deleted=%lu\n", sdLog.stateName(), sdLog.fileName(),
+                  (unsigned long)sdLog.kBytes(), (unsigned long)sdLog.dropped(), (unsigned long)sdLog.deleted());
     Serial.printf("# GPS %s  sats=%u time=%02u:%02u speed=%.1fkm/h\n", gps.statusName(), gps.satellites(),
                   gps.localHour(), gps.localMinute(), gps.kmh());
 #if BLE_ENABLE
@@ -156,6 +157,7 @@ static void serviceUpdates(uint32_t now) {
     }
     if (wifiOta.active() && wifiOta.state() != WifiOta::State::Updating && engineRunning(now))
         wifiOta.stop("off: engine started");
+    sdLog.setPaused(wifiOta.active());  // the card is the log server's while Wi-Fi is on
     wifiOta.poll(now);
     ble.setQuiet(wifiOta.active());
 
@@ -263,6 +265,8 @@ void setup() {
     tapsBegin();
 #if BLE_ENABLE
     ble.begin();
+    logServer.attach(&sdLog);           // SD logs over Wi-Fi in update mode
+    wifiOta.noteRestart();
 #endif
     Serial.printf("# firmware %s, built %s %s\n", FW_VERSION, __DATE__, __TIME__);
 

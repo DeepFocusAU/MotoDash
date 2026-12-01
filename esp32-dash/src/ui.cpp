@@ -145,7 +145,7 @@ void DashUI::drawMain(const DashView &v) {
     // clock gives up its slot.
     const int rowH = (CONTENT_H - PANEL_GAP) / 2;
     const int row2Y = CONTENT_Y + rowH + PANEL_GAP;
-    const bool coolCrit = live && v.coolantOk && v.coolantC >= COOLANT_WARN_C;
+    const bool coolCrit = live && v.coolantOk && v.coolAlarm >= 2;
     const bool battCrit = v.vbatOk && (v.vbat > VBAT_HIGH_WARN ||
                                        (v.vbat < VBAT_LOW_WARN && v.rpm > 1000 && !v.vbatStarting));
     if (coolCrit || battCrit) {
@@ -159,6 +159,10 @@ void DashUI::drawMain(const DashView &v) {
 
     // ---- road speed ----
     drawSpeed(SPEED_X, CONTENT_Y, SPEED_W, CONTENT_H, v);
+
+    // ---- radiator fan: spinning cyan fan, top-left of the speed panel ----
+    // (always on screen, unlike the coolant value which alternates with battery)
+    if (live && v.fanOn) drawFanIcon(SPEED_X + 14, CONTENT_Y + 14, 9, COL_CYAN);
 }
 
 // Icon, value and unit share one status colour: green good, amber warning,
@@ -167,8 +171,9 @@ void DashUI::drawCoolant(int x, int y, int w, int h, const DashView &v) {
     char buf[8];
     uint16_t c = COL_LABEL;
     if (v.linkAlive && v.coolantOk) {
-        if (v.coolantC >= COOLANT_WARN_C)      c = COL_RED;     // overheating
-        else if (v.coolantC >= COOLANT_HOT_C)  c = COL_AMBER;   // running hot
+        // red/amber only when the fan isn't coping (decided in main.cpp)
+        if (v.coolAlarm >= 2)                  c = COL_RED;     // overheating
+        else if (v.coolAlarm == 1)             c = COL_AMBER;   // fan not keeping up
         else if (v.coolantC < COOLANT_COLD_C)  c = COL_BLUE;    // still cold
         else                                   c = COL_GREEN;
         snprintf(buf, sizeof(buf), "%.0f", v.coolantC);
@@ -443,6 +448,21 @@ void DashUI::drawCoolantIcon(int cx, int cy, uint16_t c, uint16_t bg) {
     }
 }
 
+// Fan telltale: three swept blades round a hub, turning about once a second.
+void DashUI::drawFanIcon(int cx, int cy, int r, uint16_t c) {
+    const float base = (millis() % 1000) / 1000.0f * 2.0f * PI;
+    for (int b = 0; b < 3; b++) {
+        const float a = base + b * 2.0f * PI / 3.0f;
+        const int x1 = cx + (int)lroundf(r * cosf(a));
+        const int y1 = cy + (int)lroundf(r * sinf(a));
+        const int x2 = cx + (int)lroundf(r * cosf(a + 0.9f));
+        const int y2 = cy + (int)lroundf(r * sinf(a + 0.9f));
+        spr_.fillTriangle(cx, cy, x1, y1, x2, y2, c);
+    }
+    spr_.fillCircle(cx, cy, 2, COL_BG);
+    spr_.drawCircle(cx, cy, 2, c);
+}
+
 // Battery telltale: body with two terminals and + / - signs (about 30 x 22 px).
 void DashUI::drawBatteryIcon(int cx, int cy, uint16_t c) {
     const int bw = 30, bh = 18;
@@ -499,7 +519,7 @@ void DashUI::drawDiag(const DashView &v) {
     snprintf(s, sizeof(s), "%d%%  (%u)", (int)lroundf(v.throttle * 100.0f / 255.0f), v.throttle);
     diagRow(lx, y, "Throttle", s, COL_TEXT); y += dy;
 
-    if (v.coolantOk) snprintf(s, sizeof(s), "%.1f C", v.coolantC);
+    if (v.coolantOk) snprintf(s, sizeof(s), v.fanOn ? "%.1f C fan" : "%.1f C", v.coolantC);
     else             snprintf(s, sizeof(s), "--");
     diagRow(lx, y, "Coolant", s, COL_TEXT); y += dy;
 

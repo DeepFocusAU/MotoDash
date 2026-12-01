@@ -31,6 +31,7 @@
 #define TELEM_FLAG_STAND_UP     (1u << 2)  // 0x540 D3 bit0 (1 = raised), unconfirmed
 #define TELEM_FLAG_MAP2         (1u << 3)  // 0x120 D4 bit0 (throttle map)
 #define TELEM_FLAG_THROTTLE_OPEN (1u << 4) // 0x128 D2 bit0 (inverted)
+#define TELEM_FLAG_FAN          (1u << 5)  // radiator fan running (CAN ID to be confirmed)
 #define TELEM_FLAG_CAN_OK       (1u << 7)  // CAN node is seeing bike traffic
 
 // reserved bitfield

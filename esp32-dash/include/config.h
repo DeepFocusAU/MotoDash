@@ -50,9 +50,24 @@
 #define LUG_THROTTLE_PCT  60       // ...with at least this much throttle
 #define LUG_MIN_GEAR      2        // can't shift down from 1st
 #define LUG_HOLD_MS       400      // condition must last this long (ignores blips)
-#define COOLANT_WARN_C    105.0f   // coolant red (bad) at or above this
-#define COOLANT_HOT_C     100.0f   // coolant amber (warning) at or above this
+// Coolant. The ECU runs the radiator fan; on the test ride the old 105 C
+// alarm came on together with the fan, so the fan cuts in at ~105 C. That is
+// normal working temperature, not overheating (the pressurised system boils
+// well above 120 C), so the warnings now sit clear of the fan cycle.
 #define COOLANT_COLD_C    60.0f    // coolant blue below this, green up to COOLANT_HOT_C
+#define FAN_ON_C          105.0f   // fan icon on at/above this (ECU fan cut-in)
+#define FAN_OFF_C         100.0f   // ...and off again below this (hysteresis)
+// Over-temp alarm only when the fan is NOT coping: engine running, and the
+// coolant stays above the level the running fan normally holds it under.
+// Short spikes (pulling away hot, a steep climb) and heat soak after the
+// engine stops are ignored. 100-112 C is normal fan cycling: stays green.
+#define COOLANT_HOT_C     112.0f   // amber once held this long...
+#define COOLANT_HOT_HOLD_S   30    // ...(fan has had time to pull it back)
+#define COOLANT_WARN_C    118.0f   // red flashing + ENGINE HOT banner once held...
+#define COOLANT_WARN_HOLD_S  10    // ...this long: stop and let it cool
+// 1 = fan icon follows TELEM_FLAG_FAN from the CAN node (once the ECU's fan
+// bit has been found on the bus); 0 = inferred from coolant temp above.
+#define FAN_FROM_CAN      0
 
 // Road speed from the wheel-speed words (0x12D on the 2023 701, unconfirmed). KTMComputer measured a 2020
 // 690 Enduro R (same platform) at ~27.4 front counts per mph = ~17.0 counts

@@ -112,6 +112,36 @@ object Appliance {
         activity.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Back to normal Android: unpins the dash and gives back the status bar,
+     * lock screen, Samsung's home screen and the normal screen timeout.
+     * Device owner is kept, so opening the dash again from the app drawer locks
+     * the phone back into appliance mode (configure and lock run on every start).
+     * The caller closes the dash afterwards.
+     */
+    fun exitToAndroid(activity: Activity) {
+        runCatching { activity.stopLockTask() }
+        if (isOwner(activity)) {
+            val dpm = dpm(activity)
+            val admin = admin(activity)
+            runCatching {
+                dpm.setStatusBarDisabled(admin, false)
+                dpm.setKeyguardDisabled(admin, false)
+                dpm.clearPackagePersistentPreferredActivities(admin, activity.packageName)
+                dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, "0")
+            }.onFailure { Log.w(TAG, "exitToAndroid failed", it) }
+        }
+        // open the phone's own home screen (One UI Home), not the dash
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        activity.packageManager.queryIntentActivities(home, 0)
+            .map { it.activityInfo }
+            .firstOrNull { it.packageName != activity.packageName }
+            ?.let { home.setClassName(it.packageName, it.name) }
+        runCatching { activity.startActivity(home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Log.w(TAG, "no home screen to open", it) }
+        Log.i(TAG, "exited to normal Android")
+    }
+
     /** Removes every appliance policy and device-owner status. */
     fun release(ctx: Context) {
         if (!isOwner(ctx)) return

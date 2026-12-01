@@ -20,6 +20,13 @@ class Dash(
     interface Platform {
         fun setBrightness(level: Float)
         fun exitForMaintenance()
+        /** Closes the dash and puts the phone back to normal Android (see Appliance.exitToAndroid). */
+        fun exitToAndroid() {}
+        /** Downloads the node's SD logs from [ip] (see NodeLogs) on a background thread. [progress] is
+         *  called on the main thread with status texts; finished = true with the last one. */
+        fun fetchNodeLogs(ip: String, key: String, progress: (text: String, finished: Boolean) -> Unit) {
+            progress("failed: not supported here", true)
+        }
         val applianceText: String
         var sourceName: String
         var brightnessIndex: Int
@@ -30,7 +37,7 @@ class Dash(
         fun openSplit(app: MapApp): String?
         /** Back to the full-screen dash. */
         fun closeSplit()
-        /** Two short beeps (key on, engine off). */
+        /** Key on, engine off warning sound (a loud beep pattern, see DashConfig.KEYON_BEEP_*). */
         fun beep()
         /** The Wi-Fi network (home Wi-Fi or the phone hotspot) sent to the CAN node for updates, kept across restarts. */
         var wifiSsid: String
@@ -75,6 +82,9 @@ class Dash(
     /** Heading for the compass rose and map pointer: the phone compass, else the GPS course when moving. */
     val headingDeg: Float? get() = compassDeg ?: if (nav.headingValid) nav.headingDeg else null
 
+    /** Records every real ride to a CSV on the phone (set by MainActivity; null in unit tests). */
+    var rideLog: RideLog? = null
+
     /** what3words lookups; null when not set up. */
     var w3w: What3Words? = null
 
@@ -91,8 +101,8 @@ class Dash(
     private var lastModelMs = 0L
     private var keyOnSinceMs = 0L
     private var battAlertUntil = 0L
-    private val snoozeUntil = LongArray(4)
-    private val shownSince = LongArray(4)
+    private val snoozeUntil = LongArray(5)
+    private val shownSince = LongArray(5)
     private var manualBright = false
     private var lastNight: Boolean? = null
     private var lastBrightness = -1f
@@ -149,6 +159,7 @@ class Dash(
         }
         tpms.update()
         nav.update(gps)
+        rideLog?.update(live, canOk, t, gps, this)
 
         if (canOk && t.rpm == 0 && speedKmh < 1f) {
             if (keyOnSinceMs == 0L) keyOnSinceMs = nowMs
@@ -156,10 +167,11 @@ class Dash(
 
         updateBrightness()
         pickAlert(t, nowMs)
+        serviceLogs()
         // no API calls here (only the logo tap does that): just show an answer we already have
         if (page == Page.GPS && !compact && nav.fix) w3w?.recall(nav.position)
 
-        // key on, engine off: two beeps when the warning shows, again every 30 s while it stays up
+        // key on, engine off: the beep pattern when the warning shows, again every 30 s while it stays up
         if (alert?.id == AL_KEYON) {
             if (nowMs >= nextBeepMs) {
                 platform.beep()
@@ -186,7 +198,19 @@ class Dash(
 
     fun openFillUp() = fuel.editOpen(speedKmh)
 
-    fun saveFillUp() { if (fuel.editSave()) { trip.resetSinceRefuel(); showToast("FILL-UP SAVED") } }
+    fun saveFillUp() {
+        val full = fuel.editFull
+        val litres = fuel.editLitres
+        val before = fuel.litres
+        val used = fuel.usedSinceFill
+        val km = fuel.kmSinceFill
+        val k = fuel.kNow
+        if (fuel.editSave()) {
+            if (source == Source.LIVE) rideLog?.fillUp(full, litres, before, used, km, k)
+            trip.resetSinceRefuel()
+            showToast("FILL-UP SAVED")
+        }
+    }
 
     fun openSplit() { platform.openSplit(mapApp)?.let { showToast(it) } }
 
@@ -220,6 +244,18 @@ class Dash(
     }
 
     val maintenanceArmed get() = clock() < maintArmUntil
+
+    private var exitArmUntil = 0L
+
+    /** Twice within 5 s, stopped: close the dash and go back to normal Android. */
+    fun exitPress() {
+        if (speedKmh > 5f) { exitArmUntil = 0; showToast("STOP THE BIKE FIRST"); return }
+        val nowMs = clock()
+        if (nowMs < exitArmUntil) { exitArmUntil = 0; platform.exitToAndroid() }
+        else { exitArmUntil = nowMs + 5000; showToast("TAP AGAIN: CLOSE DASH, NORMAL ANDROID") }
+    }
+
+    val exitArmed get() = clock() < exitArmUntil
     val brightnessText get() = "${platform.brightnessIndex + 1}/${DashConfig.BRIGHTNESS_LEVELS.size}"
 
     // ------------------------------------------------------------ taps
@@ -305,6 +341,75 @@ class Dash(
         }
     }
 
+    // ---- CAN LOGS: copy the node's SD card logs to the phone over Wi-Fi ----
+    /** Progress or result of the last CAN LOGS, for Diagnostics (null if never used). */
+    var logsStatus: String? = null
+        private set
+    private var logsWaiting = false          // node joining Wi-Fi, download starts once it's ready
+    private var logsSinceMs = 0L
+    var logsBusy = false                     // downloading
+        private set
+    val logsActive get() = logsWaiting || logsBusy
+
+    /** CAN LOGS: start the node's Wi-Fi (as for NODE UPDATE), download the new logs, Wi-Fi off again. */
+    fun logsPress() {
+        val b = ble ?: return showToast("NO BLUETOOTH")
+        when {
+            logsActive -> showToast("CAN LOGS ALREADY RUNNING")
+            b.state != BleTelemetry.State.CONNECTED -> showToast("NODE NOT CONNECTED")
+            b.otaStatus == null -> showToast("NODE FIRMWARE HAS NO WI-FI MODE")
+            source == Source.LIVE && parser.latest.rpm > 0 -> showToast("STOP THE ENGINE FIRST")
+            platform.wifiSsid.isEmpty() -> editWifi { logsPress() }
+            else -> {
+                if (!nodeUpdating) {
+                    val problem = NodeOta.problem(platform.wifiSsid, platform.wifiPass)
+                    if (problem != null) { showToast(problem); return }
+                    b.startNodeOta(platform.wifiSsid, platform.wifiPass)
+                }
+                logsWaiting = true
+                logsSinceMs = clock()
+                logsStatus = "node joining Wi-Fi"
+                showToast("GETTING CAN LOGS")
+            }
+        }
+    }
+
+    /** Each tick: once the node is on Wi-Fi, start the download. */
+    private fun serviceLogs() {
+        if (!logsWaiting) return
+        val status = ble?.otaStatus
+        val addr = NodeOta.logAddress(status)
+        when {
+            addr != null -> {
+                logsWaiting = false
+                logsBusy = true
+                logsStatus = "connecting to the node"
+                platform.fetchNodeLogs(addr.first, addr.second) { text, finished ->
+                    logsStatus = text
+                    if (finished) {
+                        logsBusy = false
+                        ble?.stopNodeOta()          // node Wi-Fi off again
+                        showToast(if (text.startsWith("done")) "CAN LOGS COPIED" else "CAN LOGS FAILED")
+                    }
+                }
+            }
+            status != null && status.startsWith("ready") -> {   // older node firmware: no log server
+                logsWaiting = false
+                logsStatus = "failed: update the node firmware to 1.3 for CAN logs"
+                ble?.stopNodeOta()
+            }
+            status == null || status.startsWith("failed") || status.startsWith("refused") -> {
+                logsWaiting = false
+                logsStatus = "failed: node Wi-Fi ${status ?: "not available"}"
+            }
+            clock() - logsSinceMs > 60_000 -> {               // joining takes up to 30 s on the node
+                logsWaiting = false
+                logsStatus = "failed: node didn't join Wi-Fi (${status})"
+                ble?.stopNodeOta()
+            }
+        }
+    }
+
     /** Hold NODE UPDATE: change the Wi-Fi details. [then] runs after they're saved. */
     fun editWifi(then: (() -> Unit)? = null) {
         val ask = askWifi ?: return
@@ -358,7 +463,7 @@ class Dash(
     val nightDimmed get() = lastNight == true && !manualBright
 
     // ------------------------------------------------------------ warnings
-    // Priority: tyres > battery bad > key on > battery weak
+    // Priority: engine hot > tyres > battery bad > key on > battery weak
     private fun pickAlert(t: Telemetry, nowMs: Long) {
         var want: Alert? = null
         fun offer(id: Int, active: Boolean, bad: Boolean, l1: String, l2: String, timed: Boolean) {
@@ -374,6 +479,8 @@ class Dash(
             }
             want = Alert(id, bad, l1, l2)
         }
+        offer(AL_HOT, logic.coolant == Level.BAD, true, "ENGINE HOT",
+            "%.0f °C, fan not coping - stop, engine off".format(t.coolantC ?: 0f), false)
         val f = tpms.front
         val r = tpms.rear
         val fLow = f.valid && !f.stale && f.bar < DashConfig.TPMS_FRONT_LOW_BAR
@@ -394,5 +501,6 @@ class Dash(
         const val AL_TYRE_R = 1
         const val AL_BATT = 2
         const val AL_KEYON = 3
+        const val AL_HOT = 4
     }
 }

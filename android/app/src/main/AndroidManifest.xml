@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- what3words lookups -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- CAN LOGS: find the Wi-Fi network the node is on (NodeLogs.networkFor) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Split screen: the tacho strip is an overlay over the map app, kept alive by a service. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -29,13 +31,20 @@
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.trailbehind.android.gaiagps.pro" />
         <package android:name="com.trailbehind.android.gaiagps" />
+        <!-- EXIT DASH opens the phone's own home screen (One UI Home). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
         android:label="Husky701 Dash"
         android:icon="@android:drawable/ic_menu_compass"
         android:theme="@style/DashTheme"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
+        <!-- cleartext: CAN LOGS downloads from the node over plain HTTP on the local Wi-Fi (NodeLogs) -->
 
         <!-- The dash is the home screen: in appliance mode it is the only thing that runs. -->
         <activity

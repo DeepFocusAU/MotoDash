@@ -71,7 +71,58 @@ class MainActivity : Activity(), Dash.Platform {
     // Alarm stream: plays even with the phone on silent or vibrate.
     private val tone by lazy { runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 100) }.getOrNull() }
 
+    // Key-on warning sound, built once on first use (see DashConfig.KEYON_BEEP_*).
+    private var alarmTrack: android.media.AudioTrack? = null
+
+    private fun buildAlarmTrack(): android.media.AudioTrack {
+        val rate = 44100
+        val on = rate * DashConfig.KEYON_BEEP_ON_MS / 1000
+        val off = rate * DashConfig.KEYON_BEEP_OFF_MS / 1000
+        val n = (on + off) * DashConfig.KEYON_BEEP_COUNT
+        val pcm = ShortArray(n)
+        val fade = rate / 200.0                  // 5 ms in and out, so the beeps don't click
+        for (b in 0 until DashConfig.KEYON_BEEP_COUNT) {
+            val start = b * (on + off)
+            for (i in 0 until on) {
+                // a sine driven 3x into clipping: nearly square, the loudest a speaker gets
+                val s = (kotlin.math.sin(2 * Math.PI * DashConfig.KEYON_BEEP_HZ * i / rate) * 3.0).coerceIn(-1.0, 1.0)
+                val env = minOf(1.0, i / fade, (on - i) / fade)
+                pcm[start + i] = (s * env * Short.MAX_VALUE).toInt().toShort()
+            }
+        }
+        return android.media.AudioTrack.Builder()
+            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build())
+            .setAudioFormat(android.media.AudioFormat.Builder()
+                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(rate)
+                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                .build())
+            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(n * 2)
+            .build()
+            .also { it.write(pcm, 0, n) }
+    }
+
     override fun beep() {
+        // key on, engine off warning: always at full volume (alarm stream turned to max first),
+        // so it plays with the phone on silent or vibrate
+        runCatching {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            val s = android.media.AudioManager.STREAM_ALARM
+            am.setStreamVolume(s, am.getStreamMaxVolume(s), 0)
+        }
+        val played = runCatching {
+            val t = alarmTrack ?: buildAlarmTrack().also { alarmTrack = it }
+            if (t.playState != android.media.AudioTrack.PLAYSTATE_STOPPED) t.stop()
+            t.reloadStaticData()                 // rewind the pattern to the start
+            t.setVolume(1f)
+            t.play()
+        }.isSuccess
+        if (played) return
+        // fallback: the old two beeps
         val t = tone ?: return
         t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150)
         main.postDelayed({ t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150) }, 300)
@@ -98,6 +149,30 @@ class MainActivity : Activity(), Dash.Platform {
 
     override fun exitForMaintenance() = Appliance.exitForMaintenance(this)
 
+    override fun fetchNodeLogs(ip: String, key: String, progress: (text: String, finished: Boolean) -> Unit) {
+        val dir = getExternalFilesDir("canlogs") ?: return progress("failed: no storage", true)
+        val net = NodeLogs.networkFor(getSystemService(android.net.ConnectivityManager::class.java), ip)
+        Thread({
+            val result = NodeLogs.fetch(ip, key, dir, net) { text -> main.post { progress(text, false) } }
+            // USB (MTP) only shows files Android's media index knows about: add the logs to it,
+            // so they appear on a computer straight away, not after a reboot
+            runCatching {
+                val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.map { it.path }?.toTypedArray()
+                if (!files.isNullOrEmpty()) android.media.MediaScannerConnection.scanFile(this, files, null, null)
+            }
+            main.post { progress(result, true) }
+        }, "canlogs").start()
+    }
+
+    override fun exitToAndroid() {
+        dash.fuel.save(true)
+        dash.nav.saveTrail()
+        prefs.edit().remove("popupBoot").apply()   // don't jump straight to the map overlay next time
+        SplitScreen.hideStrip(this)
+        Appliance.exitToAndroid(this)
+        finishAndRemoveTask()                       // onDestroy stops Bluetooth, GPS and the ride log
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -106,6 +181,7 @@ class MainActivity : Activity(), Dash.Platform {
 
         ble = BleTelemetry(this,
             onFrameBytes = { bytes ->
+                nodeFrame()           // any frame from the node means the bike is on: wake the dash
                 // LIVE only, and never a frame the node marks as made-up (it switches a moment after the dash)
                 val nodeSim = bytes.size == Telem.FRAME_LEN && bytes[Telem.FRAME_RESERVED_AT].toInt() and Telem.RES_NODE_SIM != 0
                 if (dash.source == Dash.Source.LIVE && !nodeSim) parser.feed(bytes)
@@ -114,6 +190,7 @@ class MainActivity : Activity(), Dash.Platform {
         gps = PhoneGps(this)
         val store = Store(getSharedPreferences("dashdata", MODE_PRIVATE))
         dash = Dash(parser, simulator, ble, gps, store, this)
+        dash.rideLog = getExternalFilesDir(null)?.let { RideLog(java.io.File(it, "rides")) }
         tpmsScanner = TpmsScanner(this, dash.tpms)
         compass = PhoneCompass(this) { deg ->
             dash.compassDeg = deg
@@ -157,10 +234,12 @@ class MainActivity : Activity(), Dash.Platform {
     override fun onDestroy() {
         SplitScreen.hideStrip(this)
         tone?.release()
+        alarmTrack?.release()
         ble.stop()
         gps.stop()
         compass.stop()
         tpmsScanner.stop()
+        dash.rideLog?.stop()
         unregisterReceiver(powerReceiver)
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -209,6 +288,9 @@ class MainActivity : Activity(), Dash.Platform {
     }
 
     private val screenOff = Runnable {
+        // the CAN node still sending means the ignition is on (phone unplugged mid-ride): stay on,
+        // and the node-lost check turns the screen off once it goes quiet
+        if (nodeUp()) return@Runnable
         dash.fuel.save(true)
         dash.nav.saveTrail()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -222,15 +304,51 @@ class MainActivity : Activity(), Dash.Platform {
             when (intent.action) {
                 Intent.ACTION_POWER_DISCONNECTED ->
                     main.postDelayed(screenOff, DashConfig.POWER_OFF_SCREEN_DELAY_MS)
-                Intent.ACTION_POWER_CONNECTED -> {
-                    main.removeCallbacks(screenOff)
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    @Suppress("DEPRECATION")
-                    val wl = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(
-                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "husky701:wake")
-                    wl.acquire(3000)
-                }
+                Intent.ACTION_POWER_CONNECTED -> wakeDash()
             }
+        }
+    }
+
+    /** Screen on, straight into the dash: no lock screen to swipe (and none at all in appliance mode). */
+    private fun wakeDash() {
+        main.removeCallbacks(screenOff)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        val wl = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "husky701:wake")
+        wl.acquire(3000)
+        // appliance mode has the lock screen turned off; otherwise this dismisses a swipe lock
+        // (a PIN or fingerprint lock still asks, Android never lets an app skip those)
+        runCatching { getSystemService(android.app.KeyguardManager::class.java).requestDismissKeyguard(this, null) }
+    }
+
+    // ---- CAN node Bluetooth: a second ignition signal ----
+    // The node runs off the bike's switched power, so its frames starting means the key went on.
+    // Frames starting after a quiet spell wake the dash, like power coming on. Once they stop and
+    // the phone isn't charging, the screen goes off after POWER_OFF_SCREEN_DELAY_MS, like power going off.
+    private var lastNodeFrameMs = 0L
+    private var nodeWasUp = false
+
+    private fun nodeUp() = lastNodeFrameMs != 0L &&
+        android.os.SystemClock.elapsedRealtime() - lastNodeFrameMs < DashConfig.NODE_LINK_GAP_MS
+
+    /** Called for every frame from the node (main thread). */
+    private fun nodeFrame() {
+        val wasUp = nodeUp()
+        lastNodeFrameMs = android.os.SystemClock.elapsedRealtime()
+        if (!wasUp) {
+            nodeWasUp = true
+            wakeDash()
+            main.removeCallbacks(nodeLostCheck)
+            main.postDelayed(nodeLostCheck, DashConfig.NODE_LINK_GAP_MS)
+        }
+    }
+
+    private val nodeLostCheck: Runnable = object : Runnable {
+        override fun run() {
+            if (nodeUp()) { main.postDelayed(this, DashConfig.NODE_LINK_GAP_MS); return }
+            if (nodeWasUp && !isPlugged()) main.postDelayed(screenOff, DashConfig.POWER_OFF_SCREEN_DELAY_MS)
+            nodeWasUp = false
         }
     }
 

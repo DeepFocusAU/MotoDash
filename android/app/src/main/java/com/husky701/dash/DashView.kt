@@ -344,25 +344,34 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         fill.shader = null
     }
 
-    /** Red at empty, amber where the low-range warnings start, green above. */
+    /**
+     * Red, amber, green in thirds of the tank, fading smoothly into each other:
+     * each colour is pure in the middle of its third, so the blends are
+     * half-and-half right on the 1/3 and 2/3 boundaries.
+     */
     private fun fuelBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float) {
         val f = dash.fuel
-        // where the range warnings fall on the tank, from the current km per litre
-        val fullKm = if (f.litres > 0.5f && f.rangeKm > 1f) f.rangeKm / f.litres * f.capacity else 0f
-        val redF = DashConfig.FUEL_RED_FRACTION
-        val ambF = if (fullKm > 0f) (DashConfig.FUEL_LOW_AMBER_KM / fullKm).coerceIn(redF + 0.05f, 0.6f) else 0.25f
         drawFineBar(c, left, right, y, bh, f.litres / f.capacity,
-            intArrayOf(red, red, amber, amber, green, green),
-            floatArrayOf(0f, redF * 0.8f, redF * 1.15f, ambF * 0.9f, ambF * 1.15f, 1f))
+            intArrayOf(red, red, amber, green, green),
+            floatArrayOf(0f, 1f / 6f, 0.5f, 5f / 6f, 1f))
     }
 
-    /** 40 to 120 °C: blue while cold, amber when warm, red when hot. */
+    /**
+     * 40 to 142 °C, fading blue while cold, amber when warm and while the fan cycles,
+     * up to the fan's ceiling at 2/3 of the bar; red for the last third, where
+     * the fan isn't coping.
+     */
     private fun coolantBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float, coolC: Float?) {
-        fun at(cDeg: Float) = ((cDeg - 40f) / 80f).coerceIn(0f, 1f)
+        val lo = DashConfig.COOLANT_SCALE_MIN_C
+        val span = DashConfig.COOLANT_SCALE_MAX_C - lo
+        fun at(cDeg: Float) = ((cDeg - lo) / span).coerceIn(0f, 1f)
+        val redAt = DashConfig.COOLANT_RED_FRACTION
+        // amber fades into red across the 2/3 mark: half-and-half at COOLANT_RED_C,
+        // pure red a little beyond it
         drawFineBar(c, left, right, y, bh, coolC?.let { at(it) },
             intArrayOf(blue, blue, amber, amber, red, red),
             floatArrayOf(0f, at(DashConfig.COOLANT_COLD_C) * 0.85f, at(DashConfig.COOLANT_COLD_C + 15f),
-                at(DashConfig.COOLANT_HOT_C - 5f), at(DashConfig.COOLANT_WARN_C), 1f))
+                redAt - 0.05f, redAt + 0.05f, 1f))
     }
 
     private fun f0(v: Float) = String.format(Locale.US, "%.0f", v)
@@ -451,7 +460,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = h * 0.050f
         for (k in 0..segs) {
             val y = rpmToY(k * 1000f)
-            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM + 500) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), x0 + widthAt(y) + w * 0.025f, y + digits.textSize * 0.35f, digits)
         }
         labels.textAlign = Paint.Align.LEFT
@@ -544,6 +553,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.color = if (coolC == null) faint else col
         c.drawText(coolC?.let { "${f0(it)}°C" } ?: "--°C", right, y - H * 0.020f, digits)
         coolantBar(c, left, right, y + bh * 0.1f, bh * 0.8f, coolC)
+        // radiator fan: spinning cyan fan at the left end, level with the reading
+        if (dash.canOk && dash.logic.fanOn) drawFan(c, left + ts * 0.5f, y - H * 0.034f, ts * 0.55f, cyan)
         labels.textAlign = Paint.Align.CENTER
         labels.textSize = H * 0.016f
         labels.color = label
@@ -723,7 +734,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = H * 0.075f
         for (k in 1..DashConfig.RPM_MAX / 1000) {
             val x = left + (right - left) * k * 1000f / DashConfig.RPM_MAX
-            digits.color = if (k * 1000 > DashConfig.SHIFT_RPM) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), min(x, right - digits.textSize * 0.3f), barBottom + H * 0.085f, digits)
         }
         stroke.color = red
@@ -766,6 +777,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val sx1 = W * 0.97f
         panel(c, sx0, top, sx1, bottom)
         val ph = bottom - top
+        // radiator fan, top-left of the speed panel (always on screen, unlike
+        // the coolant value which takes turns with the battery)
+        if (dash.canOk && logic.fanOn) drawFan(c, sx0 + ph * 0.13f, top + ph * 0.13f, ph * 0.09f, cyan)
         digits.textAlign = Paint.Align.RIGHT
         digits.textSize = ph * 0.78f
         val spdText = logic.speedKmh?.let { f0(it) } ?: "--"
@@ -895,9 +909,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val x2 = W * 0.515f
         var ty = H * 0.425f
         drawTile(c, x1, ty, tw, th, "AVG SINCE FILL", if (f.avgL100 > 0) f1(f.avgL100) else "--", "L/100")
-        val stopped = dash.speedKmh < 5f
-        drawTile(c, x2, ty, tw, th, "NOW", if (stopped) f1(f.rateLph) else if (f.instL100 > 0) f1(f.instL100) else "--",
-            if (stopped) "L/h" else "L/100")
+        // always L/100 (no switching to L/h when stopped); "--" below walking pace
+        drawTile(c, x2, ty, tw, th, "NOW", if (f.instL100 > 0) f1(f.instL100) else "--", "L/100")
         ty += th + H * 0.02f
         drawTile(c, x1, ty, tw, th, "USED SINCE FILL", f1(f.usedSinceFill), "L")
         drawTile(c, x2, ty, tw, th, "SINCE FILL", f0(f.kmSinceFill), "km")
@@ -1502,6 +1515,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             "link    ${if (alive) "OK" else "NO LINK"}  ${"%.1f".format(Locale.US, s.framesPerSec)} fps" to (if (alive) green else red),
             "        ok=${s.framesOk} crc=${s.crcErrors} drops=${s.seqDrops}" to text,
             "ble     ${ble?.state ?: "-"} ${ble?.deviceName ?: ""}" to text,
+            "ridelog ${dash.rideLog?.let { if (it.recording) "REC ${it.fileName}" else "idle ${it.fileName}" } ?: "-"}" to
+                (if (dash.rideLog?.recording == true) green else text),
             "        mtu=${ble?.mtu} rssi=${ble?.rssi} reconn=${ble?.reconnects}" to text,
             "node    sending ${when (ble?.nodeSim) { true -> "SIM data"; false -> "LIVE bike data"; null -> "-" }}" to
                 (if (ble?.nodeSim != null && ble.nodeSim != (dash.source == Dash.Source.SIM)) amber else text),
@@ -1511,11 +1526,17 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                 dash.nodeUpdating -> amber
                 else -> text
             },
+            "canlogs ${dash.logsStatus ?: "-"}" to when {
+                dash.logsStatus?.startsWith("done") == true -> green
+                dash.logsStatus?.startsWith("failed") == true -> red
+                dash.logsActive -> amber
+                else -> text
+            },
             "mode    ${dash.appliance}" to text,
             "saving  ${if (dash.source == Dash.Source.LIVE) "on" else "off (SIM)"}" to text,
             "" to text,
             "rpm ${t.rpm}  gear ${if (t.gear == Telem.GEAR_UNKNOWN) "?" else t.gear}  thr ${t.throttle}" to text,
-            "coolant ${t.coolantC ?: "?"}  vbat ${t.vbatV ?: "?"}" to text,
+            "coolant ${t.coolantC ?: "?"}${if (dash.logic.fanOn) " fan" else ""}  vbat ${t.vbatV ?: "?"}" to text,
             "wheel F ${t.wheelFront}  R ${t.wheelRear}" to text,
             "CAN ${if (t.has(Telem.FLAG_CAN_OK)) "OK" else "NO DATA"}  clutch ${on(Telem.FLAG_CLUTCH_IN)}  map2 ${on(Telem.FLAG_MAP2)}" to text,
             "kill-run ${on(Telem.FLAG_KILL_RUN)}  stand-up ${on(Telem.FLAG_STAND_UP)}" to text,
@@ -1559,6 +1580,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("MAIN PAGE", x0 + bw / 2f, ty - H * 0.010f, labels)
+        // close the dash and give the phone back as normal Android (tap twice, stopped)
+        val ex = x0 + bw + gap
+        button(c, ex, ty, ex + bw, ty + bh, if (dash.exitArmed) "TAP AGAIN" else "EXIT DASH",
+            primary = dash.exitArmed) { dash.exitPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("TO ANDROID", ex + bw / 2f, ty - H * 0.010f, labels)
         // CAN node over-the-air update: tap = start / stop, hold = Wi-Fi details
         val ux = x0 + 2 * (bw + gap)
         button(c, ux, ty, ux + bw, ty + bh, if (dash.nodeUpdating) "STOP UPDATE" else "NODE UPDATE",
@@ -1567,6 +1596,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("HOLD: WI-FI", ux + bw / 2f, ty - H * 0.010f, labels)
+        // copy the CAN node's SD logs to the phone over Wi-Fi (same Wi-Fi as NODE UPDATE)
+        val ly = ty - bh - H * 0.040f
+        button(c, ux, ly, ux + bw, ly + bh, if (dash.logsActive) "GETTING LOGS" else "CAN LOGS",
+            primary = dash.logsActive) { dash.logsPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("SD CARD TO PHONE", ux + bw / 2f, ly - H * 0.010f, labels)
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }
@@ -1675,6 +1712,28 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     }
 
     // ================================================================== icons
+    /** Radiator fan: three swept blades round a hub, turning about once a second. */
+    private fun drawFan(c: Canvas, cx: Float, cy: Float, r: Float, col: Int) {
+        val base = (SystemClock.elapsedRealtime() % 1000L) / 1000f * 360f
+        fill.color = col
+        for (b in 0..2) {
+            val a0 = Math.toRadians((base + b * 120f).toDouble())
+            val a1 = Math.toRadians((base + b * 120f + 52f).toDouble())
+            val p = android.graphics.Path()
+            p.moveTo(cx, cy)
+            p.lineTo(cx + r * Math.cos(a0).toFloat(), cy + r * Math.sin(a0).toFloat())
+            p.quadTo(cx + r * 1.1f * Math.cos((a0 + a1) / 2).toFloat(), cy + r * 1.1f * Math.sin((a0 + a1) / 2).toFloat(),
+                cx + r * Math.cos(a1).toFloat(), cy + r * Math.sin(a1).toFloat())
+            p.close()
+            c.drawPath(p, fill)
+        }
+        fill.color = Color.BLACK
+        c.drawCircle(cx, cy, r * 0.22f, fill)
+        stroke.color = col
+        stroke.strokeWidth = r * 0.12f
+        c.drawCircle(cx, cy, r * 0.22f, stroke)
+    }
+
     private fun drawThermometer(c: Canvas, x: Float, cy: Float, s: Float, col: Int) {
         fill.color = col
         stroke.color = col

@@ -30,8 +30,12 @@ class DashLogic(private val clock: () -> Long = { android.os.SystemClock.elapsed
     var tachoRpm = 0f; private set
     var peakRpm = 0f; private set
     var shiftUp = false; private set
+    /** The rpm the shift light is using now: SHIFT_RPM, or SHIFT_RPM_COLD with a cold engine. */
+    var shiftRpm = DashConfig.SHIFT_RPM; private set
     var shiftDown = false; private set
     var coolant = Level.NONE; private set
+    /** Radiator fan running (CAN flag, or inferred from coolant with hysteresis). */
+    var fanOn = false; private set
     var battery = Level.NONE; private set
     var speedKmh: Float? = null; private set
     var speedFromGps = false; private set
@@ -41,6 +45,8 @@ class DashLogic(private val clock: () -> Long = { android.os.SystemClock.elapsed
     private var lugSinceMs = 0L
     private var crankMs = -1_000_000L
     private var wasTurning = false
+    private var redSinceMs = 0L
+    private var coolAlarm = false       // held in the red: fan not coping
 
     fun update(t: Telemetry, alive: Boolean, gps: GpsSample) {
         val now = clock()
@@ -58,7 +64,11 @@ class DashLogic(private val clock: () -> Long = { android.os.SystemClock.elapsed
 
         val gear = t.gear
         val clutch = t.has(Telem.FLAG_CLUTCH_IN)
-        shiftUp = alive && t.rpm >= DashConfig.SHIFT_RPM
+        // Shift light: 8000 rpm, or 6500 while the coolant is under 35 °C, like the bike's own tacho
+        // (no coolant reading: the warm-engine limit).
+        val cold = t.coolantC?.let { it < DashConfig.SHIFT_COLD_BELOW_C } ?: false
+        shiftRpm = if (cold) DashConfig.SHIFT_RPM_COLD else DashConfig.SHIFT_RPM
+        shiftUp = alive && t.rpm >= shiftRpm
 
         val thrPct = t.throttle * 100 / 255
         val lugging = alive && gear != Telem.GEAR_UNKNOWN && gear >= DashConfig.LUG_MIN_GEAR && !clutch &&
@@ -66,11 +76,28 @@ class DashLogic(private val clock: () -> Long = { android.os.SystemClock.elapsed
         if (!lugging) lugSinceMs = 0L else if (lugSinceMs == 0L) lugSinceMs = now
         shiftDown = lugging && now - lugSinceMs >= DashConfig.LUG_HOLD_MS
 
-        coolant = when (val c = if (alive) t.coolantC else null) {
+        // Fan: CAN flag, or coolant with hysteresis (on at FAN_ON_C, off below FAN_OFF_C).
+        val cNow = if (alive) t.coolantC else null
+        val engineRunning = alive && t.rpm > 300
+        fanOn = when {
+            DashConfig.FAN_FROM_CAN -> alive && t.has(Telem.FLAG_FAN)
+            cNow == null || !engineRunning -> false
+            cNow >= DashConfig.FAN_ON_C -> true
+            cNow < DashConfig.FAN_OFF_C -> false
+            else -> fanOn
+        }
+
+        // Over-temp only in the red, past the fan's ceiling: engine running and
+        // the temperature held there long enough that the fan clearly isn't
+        // pulling it back. Nothing in the amber (fan-cycling) range alarms.
+        val red = engineRunning && cNow != null && cNow >= DashConfig.COOLANT_RED_C
+        if (!red) redSinceMs = 0L else if (redSinceMs == 0L) redSinceMs = now
+        coolAlarm = red && now - redSinceMs >= DashConfig.COOLANT_ALARM_HOLD_MS
+
+        coolant = when (val c = cNow) {
             null -> Level.NONE
             else -> when {
-                c >= DashConfig.COOLANT_WARN_C -> Level.BAD
-                c >= DashConfig.COOLANT_HOT_C -> Level.WARN
+                coolAlarm -> Level.BAD
                 c < DashConfig.COOLANT_COLD_C -> Level.COLD
                 else -> Level.GOOD
             }

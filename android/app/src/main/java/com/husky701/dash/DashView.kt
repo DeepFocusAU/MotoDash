@@ -833,7 +833,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val room = W * 0.95f - x
         val lines = wrap(if (st.arrived) "Arrived" else st.instruction, room, 2)
         val lineH = labels.textSize * 1.18f
-        var y = top + rowH / 2f - lineH * (lines.size - 1) / 2f + labels.textSize * 0.36f
+        // Centred between the divider and the bottom edge (gesture bar), so two lines clear the divider.
+        val mid = (H * 0.904f + H - bottomGestureInset()) / 2f
+        var y = mid - lineH * (lines.size - 1) / 2f + labels.textSize * 0.36f
         for (l in lines) { c.drawText(l, x, y, labels); y += lineH }
     }
 

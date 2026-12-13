@@ -346,7 +346,7 @@ class Dash(
     fun nextBike() {
         val next = Bike.entries[(bike.ordinal + 1) % Bike.entries.size]
         platform.bikeName = next.name
-        showToast("BIKE: ${next.label.uppercase()}" + if (Bike.entries.size == 1) " (MORE BIKES LATER)" else "")
+        showToast("BIKE: ${next.label.uppercase()}")
     }
 
     val showThrottle get() = platform.showThrottle

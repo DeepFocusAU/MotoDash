@@ -9,15 +9,15 @@ A small ESP32 node under the seat listens to the bike's CAN bus and sends live t
 - the **MotoDash Android app**, which runs a Samsung Note 10 as a full-screen dash, over Bluetooth LE (the current display)
 - a **LilyGO T-Display-S3** ESP32 dash, over a wired RS-485 link (the first display, now discontinued in favour of the Android app)
 
-**Docs site:** https://deepfocusau.github.io/husky701-dash/
+**Docs site:** https://deepfocusau.github.io/MotoDash/
 
 <p>
-  <a href="https://deepfocusau.github.io/husky701-dash/#dashes"><img src="docs/assets/android-dash-live.jpg" width="210" alt="Android dash on the bike showing live data (click for the video)"></a>
+  <a href="https://deepfocusau.github.io/MotoDash/#dashes"><img src="docs/assets/android-dash-live.jpg" width="210" alt="Android dash on the bike showing live data (click for the video)"></a>
   <img src="docs/assets/can-node-inside.jpg" width="300" alt="Inside the CAN node enclosure">
   <img src="docs/assets/can-node-mounted.jpg" width="300" alt="CAN node fitted under the seat">
 </p>
 
-*The Android dash on the bike with live data ([video](https://deepfocusau.github.io/husky701-dash/#dashes)), the CAN node enclosure, and the node fitted under the seat.*
+*The Android dash on the bike with live data ([video](https://deepfocusau.github.io/MotoDash/#dashes)), the CAN node enclosure, and the node fitted under the seat.*
 
 ```
  2023 Husqvarna 701                 Under the seat                         On the handlebars
@@ -86,7 +86,7 @@ This is a hobby project for off-road and test use. It is not a certified instrum
 
 ## Names
 
-MotoDash was called Husky701 Dash. The repo name, the Android package (`com.husky701.dash`) and the node's Bluetooth name (`Husky701`) are unchanged for now, so installed phones keep their settings and stay paired.
+MotoDash was called Husky701 Dash (repo `husky701-dash`, now `MotoDash`; old links redirect). The Android package (`com.husky701.dash`) and the node's Bluetooth name (`Husky701`) are unchanged for now, so installed phones keep their settings and stay paired.
 
 ## Licence
 

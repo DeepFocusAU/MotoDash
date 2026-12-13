@@ -245,7 +245,7 @@ class SpeedLimit(
                     con.readTimeout = 25000
                     con.requestMethod = "POST"
                     con.doOutput = true
-                    con.setRequestProperty("User-Agent", "husky701-dash (github.com/DeepFocusAU/husky701-dash)")
+                    con.setRequestProperty("User-Agent", "MotoDash (github.com/DeepFocusAU/MotoDash)")
                     con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                     con.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
                     val code = con.responseCode

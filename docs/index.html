@@ -103,7 +103,7 @@ ol li, ul li { margin: 4px 0; }
     <h1>Moto<span>Dash</span></h1>
     <p>An open-source digital dash for adventure motorcycles, and the partner app to <a href="https://github.com/DeepFocusAU/motonav">MotoNav</a> offline navigation: one phone becomes the dash and the map. First bike: the 2023 Husqvarna 701. An ESP32 under the seat listens to the bike's CAN bus, then streams live telemetry to an ESP32 handlebar dash over RS-485 and to an Android phone over Bluetooth LE.</p>
     <div class="btns">
-      <a class="btn primary" href="https://github.com/DeepFocusAU/husky701-dash">View on GitHub</a>
+      <a class="btn primary" href="https://github.com/DeepFocusAU/MotoDash">View on GitHub</a>
       <a class="btn ghost" href="https://github.com/DeepFocusAU/motonav">MotoNav</a>
       <a class="btn ghost" href="#can-node">CAN node</a>
       <a class="btn ghost" href="#wire-format">Wire format</a>
@@ -476,7 +476,7 @@ update: off, fw 1.2     ◀────── reboots on the new firmware</code>
 <pre><code>ms,id,len,data
 30433,4C1,8,0000000000000000
 1234,GPS,$GPRMC,...</code></pre>
-  <p>The captures in <a href="https://github.com/DeepFocusAU/husky701-dash/tree/main/can-node/logs"><code>can-node/logs/</code></a> come from the 701 on the stand: key-on, start, warm-up, gear and clutch work, map and traction-control buttons. <code>LOG00014.CSV</code> and <code>LOG00017.CSV</code> are the main ones.</p>
+  <p>The captures in <a href="https://github.com/DeepFocusAU/MotoDash/tree/main/can-node/logs"><code>can-node/logs/</code></a> come from the 701 on the stand: key-on, start, warm-up, gear and clutch work, map and traction-control buttons. <code>LOG00014.CSV</code> and <code>LOG00017.CSV</code> are the main ones.</p>
 </section>
 
 <!-- ================================================================== -->
@@ -522,7 +522,7 @@ update: off, fw 1.2     ◀────── reboots on the new firmware</code>
 <!-- ================================================================== -->
 <section id="esp32-dash">
   <h2><small>Display · discontinued</small>ESP32 dash (LilyGO T-Display-S3)</h2>
-  <div class="callout"><b>Discontinued in favour of the Android app.</b> The ESP32 dash was the first display for the project and still builds and works, but development has moved to the Samsung Note 10 app: a bigger, sunlight-readable screen, touch instead of tap counts, maps and split screen, and no extra hardware. The code stays in <a href="https://github.com/DeepFocusAU/husky701-dash/tree/main/esp32-dash"><code>esp32-dash/</code></a> as a reference and a fallback, and the CAN node still drives it over RS-485 alongside Bluetooth.</div>
+  <div class="callout"><b>Discontinued in favour of the Android app.</b> The ESP32 dash was the first display for the project and still builds and works, but development has moved to the Samsung Note 10 app: a bigger, sunlight-readable screen, touch instead of tap counts, maps and split screen, and no extra hardware. The code stays in <a href="https://github.com/DeepFocusAU/MotoDash/tree/main/esp32-dash"><code>esp32-dash/</code></a> as a reference and a fallback, and the CAN node still drives it over RS-485 alongside Bluetooth.</div>
 
   <p class="lead">A 320 × 170 landscape dash on an ESP32-S3, receiving the same 42-byte frames from the CAN node over a receive-only RS-485 link and driven by one piezo switch.</p>
 
@@ -584,7 +584,7 @@ cd android
 </main>
 
 <footer><div class="wrap">
-  MIT licensed · <a href="https://github.com/DeepFocusAU/husky701-dash">github.com/DeepFocusAU/husky701-dash</a> · Not affiliated with Husqvarna Motorcycles or KTM.
+  MIT licensed · <a href="https://github.com/DeepFocusAU/MotoDash">github.com/DeepFocusAU/MotoDash</a> · Not affiliated with Husqvarna Motorcycles or KTM.
 </div></footer>
 </body>
 </html>

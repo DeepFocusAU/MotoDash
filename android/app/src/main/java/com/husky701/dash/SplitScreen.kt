@@ -147,11 +147,32 @@ object SplitScreen {
 
     /** Hides the strip (MotoNav gets the whole screen) or brings it back. Only while it is a strip. */
     fun setStripVisible(ctx: Context, visible: Boolean) {
+        cancelPeek()                           // a deliberate hide or show wins over a peek
         if (strip == null || expanded) return
         if (stripHidden == !visible) { tellMotoNav(ctx, stripHeight(ctx)); return }
         stripHidden = !visible
         setExpanded(ctx, false)
     }
+
+    // Swipe down on the strip: it gets out of the way for SPLIT_PEEK_MS, so the rider can reach the
+    // bottom of the map app (Google Maps' X that ends navigation sits under the strip), then comes back.
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var peekCtx: Context? = null
+    private val unpeek = Runnable {
+        val ctx = peekCtx ?: return@Runnable
+        peekCtx = null
+        if (strip != null && !expanded && stripHidden) { stripHidden = false; setExpanded(ctx, false) }
+    }
+
+    /** Hides the strip for a few seconds. Only while it is showing as a strip. */
+    fun peek(ctx: Context) {
+        if (strip == null || expanded || stripHidden) return
+        setStripVisible(ctx, false)
+        peekCtx = ctx.applicationContext
+        handler.postDelayed(unpeek, DashConfig.SPLIT_PEEK_MS)
+    }
+
+    private fun cancelPeek() { handler.removeCallbacks(unpeek); peekCtx = null }
 
     /** The strip's height in px. Worked out once (the dash is portrait only), so a broadcast receiver's
      *  plain context never has to ask the window manager for the screen size. */

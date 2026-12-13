@@ -42,7 +42,7 @@ The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action
 - coolant and battery volts taking turns (15 s each) above the clock; both show if either is bad
 - road speed
 
-**In map view the strip is the only page.** On the strip, **swipe left or right** to switch between MotoNav and Google Maps, and **swipe up** to go back to the full dash.
+**In map view the strip is the only page.** On the strip, **swipe left or right** to switch between MotoNav and Google Maps, and **swipe up** to go back to the full dash, and **swipe down** to hide the strip for 8 seconds (`SPLIT_PEEK_MS`) so you can reach the bottom of the map app, such as Google Maps' **X** to end navigation. It comes back by itself.
 
 **Touch on the strip:**
 - the speed panel: switch between MotoNav and Google Maps (remembered), the same as a sideways swipe
@@ -54,7 +54,7 @@ Warnings show on the strip too. The rest of the screen is the map app, and it ta
 **How it works:**
 - Android's own split screen can't do this. On the Note 10 its divider only snaps to 50/50 or about 60/40, and an app can't close it.
 - Instead, the map app runs full screen and the strip is an overlay window over the bottom of the screen. Swiping up grows the overlay to the whole display and shows the full dash over the map, and swiping down shrinks it back to the strip.
-- MotoNav is told the strip's height (a launch extra, and a broadcast when it changes), so it hides the status and navigation bars, uses the whole screen above the strip and keeps its buttons clear of it. Google Maps doesn't know about the strip, so its bottom bar sits under it.
+- MotoNav is told the strip's height (a launch extra, and a broadcast when it changes), so it hides the status and navigation bars, uses the whole screen above the strip and keeps its buttons clear of it. Google Maps doesn't know about the strip, so its bottom bar sits under it: swipe down on the strip to uncover it for a few seconds.
 - Samsung pop-up windows aren't used: they always start below the status bar, which left a dark band at the top, and they stay above full-screen apps, which broke swapping back to MotoNav. `Dash.MapApp.popup` keeps that path for an app that needs it.
 - The strip stays pinned to the bottom edge, even when the navigation bar is swiped in.
 - Typing in the map app works: tap the map or its search box and the strip hands it the keyboard (the navigation bar shows while it has it, and the keyboard covers the strip). Touch the strip to take it back and hide the bars again.

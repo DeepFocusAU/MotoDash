@@ -147,8 +147,10 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                     dash.swapMapApp()
                 } else if (kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.3f &&
                            kotlin.math.abs(dy) > (if (compact) H * 0.25f else H * 0.10f)) {
-                    // swipe down: map + strip; swipe up on the strip: back to the full dash
+                    // swipe down: map + strip; swipe up on the strip: back to the full dash;
+                    // swipe down on the strip: hide it for a few seconds (to reach Google Maps' X)
                     if (compact && dy < 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.closeSplit() }
+                    else if (compact && dy > 0 && SplitScreen.isOverlay(this)) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); SplitScreen.peek(context) }
                     else if (!compact && dy > 0 && !dash.overlayOpen) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.openSplit() }
                 } else if (kotlin.math.abs(dx) < slop && kotlin.math.abs(dy) < slop) {
                     // last drawn = on top

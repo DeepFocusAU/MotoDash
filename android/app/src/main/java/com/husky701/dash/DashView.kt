@@ -834,7 +834,10 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val lines = wrap(if (st.arrived) "Arrived" else st.instruction, room, 2)
         val lineH = labels.textSize * 1.18f
         // Centred between the divider and the bottom edge (gesture bar), so two lines clear the divider.
-        val mid = (H * 0.904f + H - bottomGestureInset()) / 2f
+        // Only a nav bar that's showing right now counts (the dash hides it).
+        val navNow = if (android.os.Build.VERSION.SDK_INT >= 30)
+            rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0 else 0
+        val mid = (H * 0.904f + H - navNow) / 2f
         var y = mid - lineH * (lines.size - 1) / 2f + labels.textSize * 0.36f
         for (l in lines) { c.drawText(l, x, y, labels); y += lineH }
     }

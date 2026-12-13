@@ -157,6 +157,17 @@ object SplitScreen {
         setExpanded(ctx, false)
     }
 
+    private val stripHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var showAgain: Runnable? = null
+
+    /** Hides the strip for [ms], then brings it back (swipe down on the strip). */
+    fun hideStripFor(ctx: Context, ms: Long) {
+        val app = ctx.applicationContext
+        setStripVisible(app, false)
+        showAgain?.let { stripHandler.removeCallbacks(it) }
+        showAgain = Runnable { showAgain = null; setStripVisible(app, true) }.also { stripHandler.postDelayed(it, ms) }
+    }
+
     /** The strip's height in px. Worked out once (the dash is portrait only), so a broadcast receiver's
      *  plain context never has to ask the window manager for the screen size. */
     private var stripPx = 0

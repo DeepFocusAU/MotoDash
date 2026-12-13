@@ -147,8 +147,11 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                     dash.swapMapApp()
                 } else if (kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.3f &&
                            kotlin.math.abs(dy) > (if (compact) H * 0.25f else H * 0.10f)) {
-                    // swipe down: map + strip; swipe up on the strip: back to the full dash
+                    // swipe down: map + strip; swipe up on the strip: back to the full dash;
+                    // swipe down on the strip: hide it for a while, so the map app's own bottom
+                    // controls (e.g. Google Maps' End navigation) can be reached
                     if (compact && dy < 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.closeSplit() }
+                    else if (compact && dy > 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); SplitScreen.hideStripFor(context, DashConfig.STRIP_HIDE_MS) }
                     else if (!compact && dy > 0 && !dash.overlayOpen) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.openSplit() }
                 } else if (kotlin.math.abs(dx) < slop && kotlin.math.abs(dy) < slop) {
                     // last drawn = on top
@@ -275,7 +278,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             if (phoneBattery && dash.lowPower) add("L/P")
         }
         if (tags.isNotEmpty()) {
-            digits.textSize = H * 0.060f
+            digits.textSize = H * HEADER_DIGITS
             val clockLeft = W * 0.94f - digits.measureText(clockText()) - W * 0.02f
             labels.textSize = H * 0.018f
             val tw = tags.maxOf { labels.measureText(it) } + W * 0.03f
@@ -314,9 +317,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         }
 
         digits.textAlign = Paint.Align.RIGHT
-        digits.textSize = H * 0.060f
+        digits.textSize = H * HEADER_DIGITS
         digits.color = text
-        c.drawText(clockText(), W * 0.94f, base + H * 0.008f, digits)
+        c.drawText(clockText(), W * 0.94f, base + H * HEADER_BASE_DROP, digits)
 
         fill.shader = LinearGradient(W * 0.04f, 0f, W * 0.96f, 0f,
             intArrayOf(Color.TRANSPARENT, orange, orange, Color.TRANSPARENT),
@@ -347,8 +350,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         readPhoneBattery()
         val pct = phoneBattPct
         // sized to sit beside the clock-sized %: centred on the digits (clock baseline is base + 0.008 H)
-        val bw = W * 0.10f
-        val bh = H * 0.030f
+        val bw = W * 0.08f    // 20% smaller with the header digits (Damien, 2026-12-13)
+        val bh = H * 0.024f
         val top = base - H * 0.0133f - bh / 2f
         val col = when {
             pct < 0 -> label
@@ -371,11 +374,11 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         c.drawRect(x + bw, top + bh * 0.3f, x + bw + W * 0.008f, top + bh * 0.7f, fill)
         // % (with a + while charging), the same font, size and baseline as the clock
         digits.textAlign = Paint.Align.LEFT
-        digits.textSize = H * 0.060f
+        digits.textSize = H * HEADER_DIGITS
         digits.color = if (pct in 0..15 && !phoneCharging) col else text
         val s = if (pct < 0) "--%" else "$pct%${if (phoneCharging) "+" else ""}"
         val tx = x + bw + W * 0.030f
-        c.drawText(s, tx, base + H * 0.008f, digits)
+        c.drawText(s, tx, base + H * HEADER_BASE_DROP, digits)
         return tx - x + digits.measureText(s)
     }
 
@@ -1621,3 +1624,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         c.drawPath(path, fill)
     }
 }
+
+/** Header clock and phone battery %: 20% smaller than the old 0.060 H (Damien, 2026-12-13). */
+private const val HEADER_DIGITS = 0.048f
+/** Baseline below the header base, keeping the smaller digits centred where the old ones were. */
+private const val HEADER_BASE_DROP = 0.0037f

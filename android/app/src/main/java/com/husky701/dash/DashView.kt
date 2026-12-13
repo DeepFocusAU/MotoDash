@@ -324,7 +324,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         fill.shader = LinearGradient(W * 0.04f, 0f, W * 0.96f, 0f,
             intArrayOf(Color.TRANSPARENT, orange, orange, Color.TRANSPARENT),
             floatArrayOf(0f, 0.15f, 0.85f, 1f), Shader.TileMode.CLAMP)
-        c.drawRect(W * 0.04f, H * 0.074f, W * 0.96f, H * 0.074f + 4f, fill)
+        // The orange rule sits about 1 mm higher, centred in the gap under the raised header text.
+        val ruleY = H * 0.074f - 1f / 25.4f * resources.displayMetrics.ydpi
+        c.drawRect(W * 0.04f, ruleY, W * 0.96f, ruleY + 4f, fill)
         fill.shader = null
     }
 

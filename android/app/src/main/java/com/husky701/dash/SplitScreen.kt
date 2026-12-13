@@ -120,6 +120,8 @@ object SplitScreen {
     // MotoNav asks the dash to hide or show the strip (its tab at the bottom of the map).
     const val ACTION_STRIP_VISIBLE = "com.husky701.dash.action.STRIP_VISIBLE"
     const val EXTRA_VISIBLE = "com.husky701.dash.extra.VISIBLE"
+    /** MotoNav asks, when it comes to the front, whether the strip is up. No answer = no strip. */
+    const val ACTION_STRIP_QUERY = "com.husky701.dash.action.STRIP_QUERY"
 
     /**
      * Tells MotoNav how much of the bottom of the screen the strip covers (0 = none), and whether
@@ -139,8 +141,10 @@ object SplitScreen {
 
     private val visibilityReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != ACTION_STRIP_VISIBLE) return
-            setStripVisible(context, intent.getBooleanExtra(EXTRA_VISIBLE, true))
+            when (intent.action) {
+                ACTION_STRIP_QUERY -> if (strip != null && !expanded) tellMotoNav(context, stripHeight(context))
+                ACTION_STRIP_VISIBLE -> setStripVisible(context, intent.getBooleanExtra(EXTRA_VISIBLE, true))
+            }
         }
     }
     private var receiverOn = false
@@ -324,7 +328,7 @@ object SplitScreen {
         textBox = false
         stripHidden = false
         if (!receiverOn) {
-            val filter = IntentFilter(ACTION_STRIP_VISIBLE)
+            val filter = IntentFilter(ACTION_STRIP_VISIBLE).apply { addAction(ACTION_STRIP_QUERY) }
             runCatching {
                 if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(visibilityReceiver, filter, Context.RECEIVER_EXPORTED)
                 else ctx.registerReceiver(visibilityReceiver, filter)

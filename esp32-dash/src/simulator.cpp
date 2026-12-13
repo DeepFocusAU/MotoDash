@@ -62,7 +62,7 @@ void Simulator::update(TelemetryLink &link) {
 
 // Scripted ~70 s ride that loops: key on, start, warm-up idle, full-throttle
 // run through the gears (hits the shift light), cruise, downshifts, a hot
-// idle that trips the coolant warning, then engine off.
+// idle where the fan cuts in and cycles (no alarm), then engine off.
 //
 // Coolant and battery are scripted through every display state:
 //   coolant  blue (cold) -> green -> amber (hot idle >100) -> red (>105)
@@ -126,7 +126,7 @@ void Simulator::step(float dt, uint32_t tMs) {
         phaseName_ = "hot idle";
         gear_ = 0;
         rpmTarget = 1550 + noise(50);
-        coolTarget = 115.0f;                          // passes amber, then red
+        coolTarget = 118.0f;                          // heat soak; the fan pulls it back
     } else {                                          // kill switch off
         phaseName_ = "engine off";
         running = false; killRun = false; standUp = false; gear_ = 0;
@@ -138,7 +138,13 @@ void Simulator::step(float dt, uint32_t tMs) {
     // engine responds quickly, coolant slowly
     rpm_ = approach(rpm_, rpmTarget, dt, 0.18f);
     if (rpm_ < 30) rpm_ = 0;
-    coolantC_ = approach(coolantC_, coolTarget, dt, (coolTarget > coolantC_) ? 6.0f : 25.0f);
+    // ECU fan: on at FAN_ON_C, off below FAN_OFF_C; while it runs, a running
+    // engine settles a few degrees under the cut-in point
+    if (!running)                   fanOn_ = false;
+    else if (coolantC_ >= FAN_ON_C) fanOn_ = true;
+    else if (coolantC_ < FAN_OFF_C) fanOn_ = false;
+    if (fanOn_) coolTarget = fminf(coolTarget, FAN_OFF_C - 3.0f);
+    coolantC_ = approach(coolantC_, coolTarget, dt, (coolTarget > coolantC_) ? 6.0f : 12.0f);
 
     // battery: charging when running, sags while cranking, plus scripted faults
     float vTarget = 12.6f;
@@ -154,6 +160,7 @@ void Simulator::step(float dt, uint32_t tMs) {
     if (killRun) flags_ |= TELEM_FLAG_KILL_RUN;
     if (standUp) flags_ |= TELEM_FLAG_STAND_UP;
     if (map2)    flags_ |= TELEM_FLAG_MAP2;
+    if (fanOn_)  flags_ |= TELEM_FLAG_FAN;
     if (throttle_ > 0.02f) flags_ |= TELEM_FLAG_THROTTLE_OPEN;
 }
 

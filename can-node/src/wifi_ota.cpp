@@ -2,6 +2,7 @@
 #include "config.h"
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include "log_server.h"
 
 WifiOta wifiOta;
 
@@ -51,6 +52,17 @@ void WifiOta::setStatus(const String &s) {
     Serial.printf("# update: %s\n", s.c_str());
 }
 
+void WifiOta::noteRestart() {
+    switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:    setStatus("off: restarted after a crash"); break;
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      setStatus("off: restarted by the watchdog (hung)"); break;
+    case ESP_RST_BROWNOUT: setStatus("off: restarted, supply voltage dipped"); break;
+    default: break;
+    }
+}
+
 bool WifiOta::start(const char *ssid, const char *password) {
     if (active()) stop("restarting");
     if (strlen(OTA_PASSWORD) == 0) {
@@ -98,7 +110,13 @@ void WifiOta::scan() {
     WiFi.mode(WIFI_OFF);
 }
 
+// "ready 192.168.43.57 key 1a2b3c4d": where to upload, and the key for the SD logs (log_server.h).
+String WifiOta::readyText() const {
+    return String("ready ") + WiFi.localIP().toString() + " key " + logKey_;
+}
+
 void WifiOta::stop(const char *why) {
+    logServer.stop();
     if (otaStarted_) ArduinoOTA.end();
     otaStarted_ = false;
     if (state_ != State::Off && state_ != State::Failed) {
@@ -137,9 +155,15 @@ void WifiOta::poll(uint32_t nowMs) {
                 });
             ArduinoOTA.begin();
             otaStarted_ = true;
+            // a fresh key every time, for the SD log download (log_server.h)
+            char key[9];
+            snprintf(key, sizeof(key), "%08lx", (unsigned long)esp_random());
+            logKey_ = key;
+            logServer.begin(logKey_);
+            logRequests_ = logServer.requests();
             state_ = State::Ready;
             sinceMs_ = nowMs;
-            setStatus(String("ready ") + WiFi.localIP().toString());
+            setStatus(readyText());
         } else if ((int32_t)(nowMs - sinceMs_) > (int32_t)OTA_CONNECT_MS) {
             static String why;              // stop() keeps the pointer only for this call
             why = joinFailure();
@@ -150,6 +174,11 @@ void WifiOta::poll(uint32_t nowMs) {
     case State::Ready:
     case State::Updating:
         ArduinoOTA.handle();                // blocks for the whole upload once one starts
+        logServer.handle();                 // blocks while a log file is being sent
+        if (logServer.requests() != logRequests_) {
+            logRequests_ = logServer.requests();
+            sinceMs_ = millis();            // downloading counts as use: don't time out
+        }
         if (failWhy_) {
             const char *why = failWhy_;
             failWhy_ = nullptr;
@@ -160,9 +189,9 @@ void WifiOta::poll(uint32_t nowMs) {
             // handle() came back without finishing: wait for another try
             state_ = State::Ready;
             sinceMs_ = nowMs;
-            setStatus(String("ready ") + WiFi.localIP().toString());
+            setStatus(readyText());
         } else if ((int32_t)(nowMs - sinceMs_) > (int32_t)OTA_IDLE_MS) {
-            stop("off: no upload within 10 min");
+            stop("off: no upload or download within 10 min");
         }
         break;
 

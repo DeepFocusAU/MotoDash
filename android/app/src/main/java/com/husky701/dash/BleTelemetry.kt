@@ -223,7 +223,14 @@ class BleTelemetry(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
-            main.post { mtu = newMtu; g.discoverServices() }
+            main.post {
+                mtu = newMtu
+                // Android keeps the node's attribute table from earlier connections. After a node
+                // firmware update it can be stale, so reads and writes hit the wrong attribute (garbled
+                // update status, Wi-Fi details never reaching the node). Clear it before every discovery.
+                runCatching { g.javaClass.getMethod("refresh").invoke(g) }
+                g.discoverServices()
+            }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {

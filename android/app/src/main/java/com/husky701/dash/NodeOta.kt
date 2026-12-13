@@ -37,9 +37,20 @@ object NodeOta {
     /** The status the node sent, or null for its "received" echo. Never shows raw bytes (older node
      *  firmware could leave the written Wi-Fi details readable). */
     fun statusText(value: ByteArray): String? {
-        if (value.any { (it.toInt() and 0xFF) < 0x20 || (it.toInt() and 0xFF) > 0x7E }) return "unreadable (update the node by USB)"
-        val s = String(value, Charsets.US_ASCII)
+        // Raw written bytes start with the 0/1 command and length bytes: control characters. A Wi-Fi
+        // name with a curly apostrophe or emoji ("Sam’s Phone") is UTF-8 text, and is shown as is.
+        if (value.any { (it.toInt() and 0xFF) < 0x20 }) return "unreadable (update the node by USB)"
+        val s = String(value, Charsets.UTF_8)
         return if (s == "received") null else s
+    }
+
+    /**
+     * Where to download the node's SD logs from: the IP and key in "ready 192.168.43.57 key 1a2b3c4d"
+     * (node firmware 1.3+, see can-node/src/log_server.h). Null if not ready, or older firmware.
+     */
+    fun logAddress(status: String?): Pair<String, String>? {
+        val m = Regex("""^ready (\d{1,3}(?:\.\d{1,3}){3}) key ([0-9a-f]{8})$""").find(status ?: return null) ?: return null
+        return m.groupValues[1] to m.groupValues[2]
     }
 
     /** The node is joining Wi-Fi, waiting for an upload, or uploading. */

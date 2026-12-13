@@ -20,9 +20,20 @@ class Dash(
     interface Platform {
         fun setBrightness(level: Float)
         fun exitForMaintenance()
+        /** Downloads the node's SD logs from [ip] (see NodeLogs) on a background thread. [progress] is
+         *  called on the main thread with status texts; finished = true with the last one. */
+        fun fetchNodeLogs(ip: String, key: String, progress: (text: String, finished: Boolean) -> Unit) {
+            progress("failed: not supported here", true)
+        }
         val applianceText: String
         var sourceName: String
         var brightnessIndex: Int
+        /** L/Power chosen by hand in the brightness cycle, kept across restarts. */
+        var lowPowerManual: Boolean
+        /** The phone's battery in %, or -1 if unknown. */
+        val phoneBatteryPct: Int
+        /** L/Power turned on or off: radios and refresh rate follow. */
+        fun applyLowPower(on: Boolean)
         var mapAppName: String
         /** Main page shows the throttle bar (Diagnostics toggle, kept across restarts). */
         var showThrottle: Boolean
@@ -30,7 +41,11 @@ class Dash(
         fun openSplit(app: MapApp): String?
         /** Back to the full-screen dash. */
         fun closeSplit()
-        /** Two short beeps (key on, engine off). */
+        /** The Map page: MotoNav full screen on its own (no strip). Null if it worked, else a message. */
+        fun openMapPage(): String?
+        /** Closes the dash app (in appliance mode: unpins it, like maintenance). */
+        fun exitApp()
+        /** Key on, engine off warning sound (a loud beep pattern, see DashConfig.KEYON_BEEP_*). */
         fun beep()
         /** The Wi-Fi network (home Wi-Fi or the phone hotspot) sent to the CAN node for updates, kept across restarts. */
         var wifiSsid: String
@@ -52,8 +67,13 @@ class Dash(
     }
 
     enum class Source(val label: String) { LIVE("LIVE (BLE)"), SIM("SIM") }
+    /**
+     * The dash pages, in swipe order. MAP is not a page of its own: going to it opens MotoNav full
+     * screen on its own, with no tacho strip and no map-app swapping (that's the swipe-down map
+     * view). The dash stays on the page it was on; Back in MotoNav comes back to it.
+     */
     enum class Page(val title: String) {
-        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), GPS("MAP"), DIAG("DIAGNOSTICS")
+        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), MAP("MAP"), DIAG("DIAGNOSTICS")
     }
 
     class Alert(val id: Int, val bad: Boolean, val line1: String, val line2: String)
@@ -62,7 +82,6 @@ class Dash(
     val fuel = FuelModel(store, clock)
     val trip = TripModel(store, clock)
     val battery = BatteryMonitor(store, clock)
-    val nav = NavModel(store, clock)
     val tpms = TpmsModel(store, clock)
 
     var source: Source = runCatching { Source.valueOf(platform.sourceName) }.getOrDefault(Source.LIVE)
@@ -78,16 +97,14 @@ class Dash(
     val now: LocalDateTime get() = localTime()
 
     /** True while the dash is the strip under a map app. Set by the activity. */
-    /** True heading from the phone's compass, or null (no sensor, or not running). */
-    var compassDeg: Float? = null
-    /** Heading for the compass rose and map pointer: the phone compass, else the GPS course when moving. */
-    val headingDeg: Float? get() = compassDeg ?: if (nav.headingValid) nav.headingDeg else null
-
     /** Records every real ride to a CSV on the phone (set by MainActivity; null in unit tests). */
     var rideLog: RideLog? = null
 
-    /** what3words lookups; null when not set up. */
-    var w3w: What3Words? = null
+    /** Posted speed limit of the road being ridden (OpenStreetMap); null in unit tests. */
+    var speedLimit: SpeedLimit? = null
+
+    /** Turn-by-turn from the route MotoNav is navigating; null in unit tests. */
+    var route: RouteGuide? = null
 
     var compact = false
     /** Split screen: 1 tap swaps coolant and battery out of turn. */
@@ -107,17 +124,18 @@ class Dash(
     private var manualBright = false
     private var lastNight: Boolean? = null
     private var lastBrightness = -1f
+    private var lowBattery = false          // phone battery under LOW_POWER_AUTO_PCT
+    private var autoDismissed = false       // stepped out of auto L/Power: stays off until the battery recovers
+    private var lastLowPower: Boolean? = null
 
     init { applySource() }
 
     val alive get() = parser.alive()
     /** Link up and the node is getting frames from the bike. Everything from CAN is greyed out otherwise. */
     val canOk get() = alive && parser.latest.has(Telem.FLAG_CAN_OK)
-    /** Asks the rider to type something (set by MainActivity): title, starting text, then the answer (null = cancelled). */
-    var askText: ((String, String, (String?) -> Unit) -> Unit)? = null
 
-    /** A sheet (fill-up, pairing, waypoints) is open: swipes don't change page. */
-    val overlayOpen get() = fuel.editing || tpms.pairing || nav.menuOpen
+    /** A sheet (fill-up, pairing) is open: swipes don't change page. */
+    val overlayOpen get() = fuel.editing || tpms.pairing
     val appliance get() = platform.applianceText
     val speedKmh get() = logic.speedKmh ?: 0f
 
@@ -159,19 +177,20 @@ class Dash(
             }
         }
         tpms.update()
-        nav.update(gps)
+        speedLimit?.update(gps)
+        route?.update(gps)
         rideLog?.update(live, canOk, t, gps, this)
 
         if (canOk && t.rpm == 0 && speedKmh < 1f) {
             if (keyOnSinceMs == 0L) keyOnSinceMs = nowMs
         } else keyOnSinceMs = 0L
 
+        updateLowPower()
         updateBrightness()
         pickAlert(t, nowMs)
-        // no API calls here (only the logo tap does that): just show an answer we already have
-        if (page == Page.GPS && !compact && nav.fix) w3w?.recall(nav.position)
+        serviceLogs()
 
-        // key on, engine off: two beeps when the warning shows, again every 30 s while it stays up
+        // key on, engine off: the beep pattern when the warning shows, again every 30 s while it stays up
         if (alert?.id == AL_KEYON) {
             if (nowMs >= nextBeepMs) {
                 platform.beep()
@@ -186,7 +205,13 @@ class Dash(
     fun swipe(dir: Int) {
         if (overlayOpen || compact) return
         val n = Page.entries.size
-        page = Page.entries[(page.ordinal + dir + n) % n]
+        goTo(Page.entries[(page.ordinal + dir + n) % n])
+    }
+
+    /** Changes page, except MAP: that opens MotoNav full screen and stays on this page. */
+    private fun goTo(p: Page) {
+        if (p != Page.MAP) { page = p; return }
+        platform.openMapPage()?.let { showToast(it) }
     }
 
     fun dismissAlert() {
@@ -244,7 +269,28 @@ class Dash(
     }
 
     val maintenanceArmed get() = clock() < maintArmUntil
-    val brightnessText get() = "${platform.brightnessIndex + 1}/${DashConfig.BRIGHTNESS_LEVELS.size}"
+
+    private var exitArmUntil = 0L
+    /** Diagnostics EXIT APP: twice within 5 s, stopped, closes the dash and puts the phone back to normal Android. */
+    fun exitPress() {
+        if (speedKmh > 5f) { exitArmUntil = 0; showToast("STOP THE BIKE FIRST"); return }
+        val nowMs = clock()
+        if (nowMs < exitArmUntil) { exitArmUntil = 0; platform.exitApp() }
+        else { exitArmUntil = nowMs + 5000; showToast("TAP AGAIN TO CLOSE THE DASH") }
+    }
+    val exitArmed get() = clock() < exitArmUntil
+
+    /** Fill-up editor: type the litres exactly (calibration), set by MainActivity. */
+    var askLitres: ((String, Float, Boolean, (Float?) -> Unit) -> Unit)? = null
+    fun typeFillLitres() {
+        val ask = askLitres ?: return
+        val f = fuel
+        if (!f.editing) return
+        ask(if (f.editFull) "Litres pumped to fill the tank" else "Litres added (minus = taken out)", f.editLitres, !f.editFull) { v ->
+            if (v != null && f.editing) f.editSetLitres(v)
+        }
+    }
+    val brightnessText get() = if (lowPower) "L/P" else "${platform.brightnessIndex + 1}/${DashConfig.BRIGHTNESS_LEVELS.size}"
 
     // ------------------------------------------------------------ taps
     fun onTaps(nIn: Int) {
@@ -270,7 +316,6 @@ class Dash(
                 }
             }
             tpms.pairing -> when (n) { 1 -> tpms.pairNext(); 2 -> tpms.pairAssign(); 4 -> tpms.pairSkip(); 3 -> tpms.pairCancel() }
-            nav.menuOpen -> when (n) { 1 -> nav.menuNext(); 4 -> nav.menuPrev(); 2 -> nav.menuChoose(); 3 -> nav.menuCancel() }
             compact -> when (n) {
                 1 -> compactSwap = !compactSwap
                 2 -> swapMapApp()
@@ -278,18 +323,16 @@ class Dash(
                 4 -> platform.closeSplit()
             }
             else -> when (n) {
-                1 -> page = Page.entries[(page.ordinal + 1) % Page.entries.size]
+                1 -> goTo(Page.entries[(page.ordinal + 1) % Page.entries.size])
                 3 -> stepBrightness()
                 2 -> when (page) {
                     Page.FUEL -> openFillUp()
                     Page.TYRES -> tpms.pairOpen()
-                    Page.GPS -> nav.dropWaypoint()
                     Page.DIAG -> toggleSource()
                     else -> {}
                 }
                 4 -> when (page) {
                     Page.MAIN -> openSplit()
-                    Page.GPS -> nav.menuOpen()
                     Page.DIAG -> maintenancePress()
                     else -> {}
                 }
@@ -329,6 +372,75 @@ class Dash(
         }
     }
 
+    // ---- CAN LOGS: copy the node's SD card logs to the phone over Wi-Fi ----
+    /** Progress or result of the last CAN LOGS, for Diagnostics (null if never used). */
+    var logsStatus: String? = null
+        private set
+    private var logsWaiting = false          // node joining Wi-Fi, download starts once it's ready
+    private var logsSinceMs = 0L
+    var logsBusy = false                     // downloading
+        private set
+    val logsActive get() = logsWaiting || logsBusy
+
+    /** CAN LOGS: start the node's Wi-Fi (as for NODE UPDATE), download the new logs, Wi-Fi off again. */
+    fun logsPress() {
+        val b = ble ?: return showToast("NO BLUETOOTH")
+        when {
+            logsActive -> showToast("CAN LOGS ALREADY RUNNING")
+            b.state != BleTelemetry.State.CONNECTED -> showToast("NODE NOT CONNECTED")
+            b.otaStatus == null -> showToast("NODE FIRMWARE HAS NO WI-FI MODE")
+            source == Source.LIVE && parser.latest.rpm > 0 -> showToast("STOP THE ENGINE FIRST")
+            platform.wifiSsid.isEmpty() -> editWifi { logsPress() }
+            else -> {
+                if (!nodeUpdating) {
+                    val problem = NodeOta.problem(platform.wifiSsid, platform.wifiPass)
+                    if (problem != null) { showToast(problem); return }
+                    b.startNodeOta(platform.wifiSsid, platform.wifiPass)
+                }
+                logsWaiting = true
+                logsSinceMs = clock()
+                logsStatus = "node joining Wi-Fi"
+                showToast("GETTING CAN LOGS")
+            }
+        }
+    }
+
+    /** Each tick: once the node is on Wi-Fi, start the download. */
+    private fun serviceLogs() {
+        if (!logsWaiting) return
+        val status = ble?.otaStatus
+        val addr = NodeOta.logAddress(status)
+        when {
+            addr != null -> {
+                logsWaiting = false
+                logsBusy = true
+                logsStatus = "connecting to the node"
+                platform.fetchNodeLogs(addr.first, addr.second) { text, finished ->
+                    logsStatus = text
+                    if (finished) {
+                        logsBusy = false
+                        ble?.stopNodeOta()          // node Wi-Fi off again
+                        showToast(if (text.startsWith("done")) "CAN LOGS COPIED" else "CAN LOGS FAILED")
+                    }
+                }
+            }
+            status != null && status.startsWith("ready") -> {   // older node firmware: no log server
+                logsWaiting = false
+                logsStatus = "failed: update the node firmware to 1.3 for CAN logs"
+                ble?.stopNodeOta()
+            }
+            status == null || status.startsWith("failed") || status.startsWith("refused") -> {
+                logsWaiting = false
+                logsStatus = "failed: node Wi-Fi ${status ?: "not available"}"
+            }
+            clock() - logsSinceMs > 60_000 -> {               // joining takes up to 30 s on the node
+                logsWaiting = false
+                logsStatus = "failed: node didn't join Wi-Fi (${status})"
+                ble?.stopNodeOta()
+            }
+        }
+    }
+
     /** Hold NODE UPDATE: change the Wi-Fi details. [then] runs after they're saved. */
     fun editWifi(then: (() -> Unit)? = null) {
         val ask = askWifi ?: return
@@ -343,26 +455,71 @@ class Dash(
         }
     }
 
+    /**
+     * 3 taps or the BRIGHT button: 1/3 -> 2/3 -> 3/3 -> L/P -> 1/3. L/Power keeps the brightness
+     * it was on (3/3 when stepped into) and changes the look instead: see [lowPower].
+     */
     fun stepBrightness() {
-        platform.brightnessIndex = (platform.brightnessIndex + 1) % DashConfig.BRIGHTNESS_LEVELS.size
+        val last = DashConfig.BRIGHTNESS_LEVELS.size - 1
+        when {
+            lowPower -> {
+                // out of L/Power, by hand or auto: back to the dimmest level
+                platform.lowPowerManual = false
+                if (lowBattery) autoDismissed = true
+                platform.brightnessIndex = 0
+                showToast("BRIGHTNESS 1/${DashConfig.BRIGHTNESS_LEVELS.size}")
+            }
+            platform.brightnessIndex >= last -> {
+                platform.lowPowerManual = true
+                showToast("L/POWER ON")
+            }
+            else -> {
+                platform.brightnessIndex = platform.brightnessIndex + 1
+                showToast("BRIGHTNESS ${platform.brightnessIndex + 1}/${DashConfig.BRIGHTNESS_LEVELS.size}")
+            }
+        }
         manualBright = true
-        showToast("BRIGHTNESS ${platform.brightnessIndex + 1}/${DashConfig.BRIGHTNESS_LEVELS.size}")
+        updateLowPower()
     }
 
-    /** SIM data must never reach the real fuel, trip, waypoint or battery records. */
+    /**
+     * L/Power: black background, monochrome dash, fewer redraws, slower tyre scans.
+     * Brightness is not touched. On by hand (brightness cycle) or by itself when the phone
+     * battery drops below LOW_POWER_AUTO_PCT; the auto one ends when it's back above LOW_POWER_AUTO_OFF_PCT.
+     */
+    val lowPower get() = platform.lowPowerManual || (lowBattery && !autoDismissed)
+    /** L/Power is on because of the battery, not by hand. */
+    val lowPowerAuto get() = lowPower && !platform.lowPowerManual
+
+    private fun updateLowPower() {
+        val pct = platform.phoneBatteryPct
+        if (pct in 0 until DashConfig.LOW_POWER_AUTO_PCT) {
+            if (!lowBattery) { lowBattery = true; autoDismissed = false }
+        } else if (pct < 0 || pct >= DashConfig.LOW_POWER_AUTO_OFF_PCT) {
+            lowBattery = false; autoDismissed = false
+        }
+        val on = lowPower
+        if (on != lastLowPower) {
+            if (lastLowPower != null && on && !platform.lowPowerManual) showToast("BATTERY $pct% - L/POWER ON")
+            lastLowPower = on
+            platform.applyLowPower(on)
+        }
+    }
+
+    /** SIM data must never reach the real fuel, trip or battery records. */
     private fun applySource() {
         store.persist = source == Source.LIVE
         ble?.setNodeSim(source == Source.SIM)          // the CAN node follows: its test data in SIM
         parser.reset()
         simulator.restart()
-        fuel.load(); trip.load(); battery.load(); nav.load(); tpms.load()
+        fuel.load(); trip.load(); battery.load(); tpms.load()
         vbatShown = 0f
     }
 
     private fun showToast(s: String) { toastText = s; toastUntil = clock() + 2000 }
 
     val toast: String?
-        get() = nav.toast ?: if (clock() < toastUntil) toastText else null
+        get() = if (clock() < toastUntil) toastText else null
 
     // ------------------------------------------------------------ brightness
     private fun updateBrightness() {

@@ -22,3 +22,8 @@ Thumbs.db
 
 # Local secrets (OTA password)
 secrets.ini
+
+# Ride and CAN logs carry GPS tracks: keep them out of the public repo
+ride_*.csv
+# Scratch copy of the app sources (android/tools/fetch-app-src.bat)
+_app_src/

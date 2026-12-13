@@ -27,6 +27,11 @@
 #define SD_FLUSH_MS        2000     // at most this much log is lost when the key goes off
 #define SD_MOUNT_TRIES     6        // a reset mid-write can leave the card busy for a while
 #define SD_MOUNT_RETRY_MS  500
+// Card full: the oldest logs are deleted to keep at least this much free (or 5 % of the card,
+// whichever is more), checked before each new file and every SD_ROOM_CHECK_MS. No warning:
+// logging just carries on.
+#define SD_MIN_FREE_BYTES  (128ULL * 1024 * 1024)
+#define SD_ROOM_CHECK_MS   30000
 
 // ---------------- GPS (GY-GPS6MV2, NEO-6M) -------------------
 #define PIN_GPS_RX         35       // from the module's TX. Input-only pin, on the header
@@ -77,10 +82,10 @@
 #define OTA_PASSWORD       ""
 #endif
 // Shown at boot, in the status line and on the phone (update line), to confirm an update took.
-#define FW_VERSION         "1.2"
+#define FW_VERSION         "1.9"     // 1.3: SD logs over Wi-Fi. 1.4: status to phone. 1.5: send retries. 1.6: logging paused in Wi-Fi mode. 1.7: packed log transfer, oldest logs deleted when the card fills. 1.8: packed transfer crash fixes, crash restart shown on the phone. 1.9: SD buffer freed in Wi-Fi mode (heap was down to 17 kB), card read errors reported
 #define OTA_HOSTNAME       "husky701-node"  // reached as husky701-node.local
 #define OTA_CONNECT_MS     30000    // give up joining Wi-Fi after this
-#define OTA_IDLE_MS        600000   // update mode ends after 10 min with no upload
+#define OTA_IDLE_MS        600000   // update mode ends after 10 min with no upload or log download
 
 // ---------------- Piezo switch (for the Android dash) -------
 // Pulses the pin to GND, same as on the ESP32 dash. IO32 is a free header pin

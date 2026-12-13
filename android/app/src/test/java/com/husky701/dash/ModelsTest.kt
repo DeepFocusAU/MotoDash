@@ -2,7 +2,6 @@ package com.husky701.dash
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,41 +117,6 @@ class ModelsTest {
         assertEquals(9.2f, b.lastMin, 0.01f)
     }
 
-    private fun gpsAt(latE7: Int, lonE7: Int, kmh: Float = 30f, course: Float = 0f) =
-        GpsSample(fix = true, latE7 = latE7, lonE7 = lonE7, kmh = kmh, courseDeg = course, courseValid = true, sats = 10, source = "phone")
-
-    @Test fun trailWaypointsAndNavigation() {
-        val nav = NavModel(Store(null), clock)
-        var lat = -338990000
-        val lon = 1512340000
-        // ride 1 km north, dropping a waypoint at the start and halfway
-        for (i in 0..100) {
-            now += 250
-            nav.update(gpsAt(lat, lon))
-            if (i == 0 || i == 50) nav.dropWaypoint()
-            lat += 900                                          // ~10 m
-        }
-        assertEquals(2, nav.waypoints.size)
-        assertTrue(nav.trail.size in 40..60)                    // one point per 20 m
-        // navigate back to W1: leads through W2 first
-        nav.menuOpen()
-        assertEquals("TracBack: retrace track", nav.menuLabel(0))
-        nav.menuNext(); nav.menuNext()                          // W1 (newest first: W2, W1)
-        assertTrue(nav.menuLabel(nav.menuIndex).startsWith("W1"))
-        nav.menuChoose()
-        assertTrue(nav.navigating)
-        assertEquals(2, nav.targetId)
-        assertEquals(1, nav.finalId)
-        assertEquals(180f, nav.targetBearingDeg, 2f)
-    }
-
-    @Test fun waypointNeedsFix() {
-        val nav = NavModel(Store(null), clock)
-        nav.dropWaypoint()
-        assertEquals("NO GPS FIX", nav.toast)
-        assertEquals(0, nav.waypoints.size)
-    }
-
     @Test fun tpmsDecodersAndPairing() {
         // FOBO manufacturer data: last 4 bytes [.., temp+50, raw hi, raw lo], raw = batt code << 10 | kPa/10
         val raw = (30 shl 10) or 230                           // 2.30 bar, 3.0 V
@@ -183,11 +147,19 @@ class ModelsTest {
         override val applianceText = "test"
         override var sourceName = "SIM"
         override var brightnessIndex = 2
+        override var lowPowerManual = false
+        override var phoneBatteryPct = 80
+        var lowPowerApplied: Boolean? = null
+        override fun applyLowPower(on: Boolean) { lowPowerApplied = on }
         override var showThrottle = true
         override var mapAppName = "MOTONAV"
         var split: Dash.MapApp? = null
         override fun openSplit(app: Dash.MapApp): String? { split = app; return null }
         override fun closeSplit() { split = null }
+        var mapPages = 0
+        override fun openMapPage(): String? { mapPages++; return null }
+        var exited = false
+        override fun exitApp() { exited = true }
         var beeps = 0
         override fun beep() { beeps++ }
         override var wifiSsid = ""
@@ -228,11 +200,47 @@ class ModelsTest {
             { LocalDateTime.of(2026, 11, 8, hour, 0) })
 
     @Test fun pagesCycleWithoutClock() {
-        val d = makeDash()
+        val p = FakePlatform().apply { mapAppName = "GOOGLE" }
+        val d = makeDash(platform = p)
         val seen = mutableListOf<Dash.Page>()
-        repeat(Dash.Page.entries.size) { seen.add(d.page); d.onTaps(1) }
-        assertEquals(Dash.Page.MAIN, d.page)
-        assertEquals(listOf("MAIN", "FUEL", "TRIP", "TYRES", "GPS", "DIAG"), seen.map { it.name })
+        repeat(4) { seen.add(d.page); d.onTaps(1) }
+        assertEquals(listOf("MAIN", "FUEL", "TRIP", "TYRES"), seen.map { it.name })
+        assertEquals(Dash.Page.TYRES, d.page)                  // MAP is MotoNav, not a page...
+        assertEquals(1, p.mapPages)                             // ...it opens full screen on its own
+        assertNull(p.split)                                     // no strip, and the map app choice is untouched
+        assertEquals("GOOGLE", p.mapAppName)
+        d.swipe(1)                                              // swiping past it does the same
+        assertEquals(Dash.Page.TYRES, d.page)
+        assertEquals(2, p.mapPages)
+        d.swipe(-1); d.swipe(-1); d.swipe(-1); d.swipe(-1)
+        assertEquals(Dash.Page.DIAG, d.page)                    // DIAG: one swipe back from MAIN
+    }
+
+    @Test fun fillUpAmountTypedExactly() {
+        val store = Store(null)
+        val fuel = FuelModel(store, clock)
+        fuel.editOpen(0f)
+        fuel.editSetFull(false)                                 // AMOUNT
+        fuel.editSetLitres(3.27f)
+        assertEquals(3.27f, fuel.editLitres, 0.001f)
+        fuel.editStepLitres(0.1f)
+        assertEquals(3.37f, fuel.editLitres, 0.001f)
+        fuel.editSetLitres(-999f)                               // can't take out more than is in the tank
+        assertEquals(-fuel.litres, fuel.editLitres, 0.001f)
+        fuel.editSetFull(true)                                  // FULL TANK: never below 0
+        assertEquals(0f, fuel.editLitres, 0.001f)
+        fuel.editSetLitres(Float.NaN)
+        assertEquals(0f, fuel.editLitres, 0.001f)
+    }
+
+    @Test fun exitNeedsTwoTaps() {
+        val p = FakePlatform()
+        val d = makeDash(platform = p)
+        d.exitPress()
+        assertFalse(p.exited)
+        assertTrue(d.exitArmed)
+        d.exitPress()
+        assertTrue(p.exited)
     }
 
     @Test fun splitScreenTaps() {
@@ -302,107 +310,67 @@ class ModelsTest {
         d.swipe(1); assertEquals(Dash.Page.FUEL, d.page)        // strip: no pages
     }
 
-    @Test fun waypointTouchAndZoom() {
-        val store = Store(null)
-        val nav = NavModel(store, clock)
-        var lat = -338990000
-        for (i in 0..60) { now += 250; nav.update(gpsAt(lat, 1512340000)); if (i == 0) nav.dropWaypoint(); lat += 900 }
-        nav.menuOpen()
-        nav.menuSelect(1)                                       // a tap selects W1...
-        assertFalse(nav.navigating)
-        assertEquals(1, nav.selectedId)
-        nav.renameWaypoint(1, "  Camp; gate,2 ")              // ...a name (storage characters dropped)...
-        assertEquals("Camp gate 2", nav.waypoints[0].name)
-        assertEquals("Camp gate 2", NavModel(store, clock).waypoints[0].name)   // kept across restarts
-        nav.menuCancel()
-        nav.menuOpenAt(1)                                       // tap on the map marker: sheet with W1 picked
-        assertTrue(nav.menuOpen)
-        assertEquals(1, nav.selectedId)
-        nav.navigateSelected()                                  // ...then NAVIGATE
-        assertTrue(nav.navigating)
-        assertTrue(nav.menuLabel(1).endsWith("◀ NAV") || !nav.menuOpen)
-        nav.menuOpen()
-        val clear = nav.menuCount - 1
-        nav.menuSelect(clear)
-        assertEquals("Tap again: clear all", nav.menuLabel(clear))
-        nav.menuSelect(clear)
-        assertEquals(0, nav.waypoints.size)
-        val r = nav.mapRadiusM
-        nav.zoom(1)
-        assertFalse(nav.autoZoom)
-        assertTrue(nav.mapRadiusM > r)
-        nav.zoomAuto()
-        assertTrue(nav.autoZoom)
-        nav.zoomScale(0.25f)                                    // pinch in: wider
-        val before = nav.mapRadiusM
-        nav.zoomScale(2f)                                       // pinch out: closer in
-        assertEquals(before / 2f, nav.mapRadiusM, 1f)
-        assertFalse(nav.autoZoom)
-        nav.zoomScale(0.0001f)
-        assertEquals(50000f, nav.mapRadiusM, 0.1f)              // held to the widest scale
-    }
-
-    @Test fun what3wordsOnlyLooksUpWhenAsked() {
-        var calls = 0
-        var day = 100L
-        val store = Store(null)
-        val w = What3Words("KEY", store, clock, { day },
-            fetch = { calls++; "{\"words\":\"filled.count.soap\"}" }, async = false)
-        val here = NavPoint(-338990000, 1512340000)
-        assertEquals("tap logo to look up", w.status)
-        // recall alone never calls the API, however long you sit there
-        repeat(300) { now += 1000; w.recall(here) }
-        assertEquals(0, calls)
-        assertNull(w.words)
-        // the tap does
-        w.lookup(here)
-        assertEquals(1, calls)
-        assertEquals("filled.count.soap", w.words)
-        // a few metres away the old answer stays (grey on screen), and nothing is looked up
-        val near = NavPoint(-338990000 + 900, 1512340000)        // ~10 m
-        repeat(120) { now += 1000; w.recall(near) }
-        assertEquals(1, calls)
-        // back at a known spot: recalled for free, and a tap there costs nothing either
-        assertTrue(w.recall(here))
-        w.lookup(here)
-        assertEquals(1, calls)
-        // daily cap
-        var lat = -338990000
-        repeat(40) { lat += 5000; w.lookup(NavPoint(lat, 1512340000)) }
-        assertEquals(DashConfig.W3W_DAILY_CAP, calls)
-        assertEquals("daily limit reached", w.status)
-        day++                                                    // next day: allowed again
-        lat += 5000; w.lookup(NavPoint(lat, 1512340000))
-        assertEquals(DashConfig.W3W_DAILY_CAP + 1, calls)
-        // restarted in the same place: the last answer comes back, no lookup
-        val again = What3Words("KEY", store, clock, { day }, fetch = { calls++; "{}" }, async = false)
-        assertEquals("filled.count.soap", again.words)
-        repeat(120) { now += 1000; again.recall(NavPoint(lat, 1512340000)) }
-        assertEquals(DashConfig.W3W_DAILY_CAP + 1, calls)
-    }
-
-    @Test fun degreesDecimalMinutes() {
-        assertEquals("S 33° 53.946′", NavModel.formatDM(-338991000, true))
-        assertEquals("E 151° 14.035′", NavModel.formatDM(1512339170, false))
-        assertEquals("N 0° 00.000′", NavModel.formatDM(0, true))
-        assertEquals("W 2° 00.000′", NavModel.formatDM(-19999999, false))   // 59.99999′ rounds up into the next degree
-    }
-
-    @Test fun headingPrefersPhoneCompass() {
-        val d = makeDash()
-        assertNull(d.headingDeg)                                // stopped, no compass
-        d.compassDeg = 93f
-        assertEquals(93f, d.headingDeg!!, 0.01f)
-    }
-
     @Test fun nightDimsAndManualOverrides() {
         val p = FakePlatform()
         val d = makeDash(hour = 22, platform = p)
         now += 20; d.tick()
         assertEquals(DashConfig.NIGHT_LEVEL, p.level, 0.001f)
-        d.onTaps(3)                                             // manual brightness wins until day comes
+        d.onTaps(3)                                             // manual wins until day comes: 3/3 -> L/P,
+        now += 20; d.tick()                                     // which keeps the 3/3 brightness
+        assertEquals(DashConfig.BRIGHTNESS_LEVELS[2], p.level, 0.001f)
+        d.onTaps(3)                                             // L/P -> 1/3
         now += 20; d.tick()
         assertEquals(DashConfig.BRIGHTNESS_LEVELS[0], p.level, 0.001f)
+    }
+
+    @Test fun lowPowerInBrightnessCycle() {
+        val p = FakePlatform().apply { brightnessIndex = 0 }
+        val d = makeDash(platform = p)
+        now += 20; d.tick()
+        assertEquals(false, p.lowPowerApplied)
+        val seen = mutableListOf<String>()
+        repeat(5) { seen.add(d.brightnessText); d.stepBrightness(); now += 20; d.tick() }
+        assertEquals(listOf("1/3", "2/3", "3/3", "L/P", "1/3"), seen)
+        d.stepBrightness(); d.stepBrightness()                      // 2/3 -> 3/3 -> L/P again
+        now += 20; d.tick()
+        assertTrue(d.lowPower)
+        assertEquals(true, p.lowPowerApplied)
+        assertTrue(p.lowPowerManual)                             // kept across restarts
+        assertEquals(DashConfig.BRIGHTNESS_LEVELS[2], p.level, 0.001f)   // brightness untouched
+    }
+
+    @Test fun lowPowerComesOnBelow25Percent() {
+        val p = FakePlatform().apply { brightnessIndex = 1 }
+        val d = makeDash(platform = p)
+        now += 20; d.tick()
+        assertFalse(d.lowPower)
+        p.phoneBatteryPct = 24
+        now += 20; d.tick()
+        assertTrue(d.lowPower)
+        assertTrue(d.lowPowerAuto)
+        assertEquals(true, p.lowPowerApplied)
+        assertEquals(DashConfig.BRIGHTNESS_LEVELS[1], p.level, 0.001f)   // brightness untouched
+        assertEquals("L/P", d.brightnessText)
+        p.phoneBatteryPct = 27                                   // charging back up: stays on until 30 %
+        now += 20; d.tick()
+        assertTrue(d.lowPower)
+        p.phoneBatteryPct = 30
+        now += 20; d.tick()
+        assertFalse(d.lowPower)
+        assertEquals(false, p.lowPowerApplied)
+        // stepped out by hand while low: stays off until the battery recovers and drops again
+        p.phoneBatteryPct = 20
+        now += 20; d.tick()
+        assertTrue(d.lowPower)
+        d.stepBrightness()
+        now += 20; d.tick()
+        assertFalse(d.lowPower)
+        p.phoneBatteryPct = 18
+        now += 20; d.tick()
+        assertFalse(d.lowPower)
+        p.phoneBatteryPct = 35; now += 20; d.tick()
+        p.phoneBatteryPct = 22; now += 20; d.tick()
+        assertTrue(d.lowPower)
     }
 
     @Test fun simRideRunsAllModels() {
@@ -411,7 +379,5 @@ class ModelsTest {
         assertTrue(d.parser.stats.framesOk > 3000)
         assertTrue(d.fuel.usedSinceFill > 0f)
         assertTrue(d.trip.today.km > 0.2f)
-        assertTrue(d.nav.trail.isNotEmpty())
-        assertNotNull(d.nav.position)
     }
 }

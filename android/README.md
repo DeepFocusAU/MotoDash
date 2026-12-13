@@ -6,33 +6,18 @@ Both dashes can run at once: the CAN node sends RS-485 and Bluetooth side by sid
 
 ## Pages
 
-All of the ESP32 dash's features are ported. **Swipe down** for map view (map app + tacho strip), **swipe up** on the strip to come back. **Swipe left or right** to move through **Main → Fuel → Trip → Tyres → Map → Diagnostics** (it wraps round). The dots at the bottom show where you are. There is no Clock page: the time is in the header of every page.
+All of the ESP32 dash's features are ported. **Swipe down** for map view (map app + tacho strip), **swipe up** on the strip to come back. **Swipe left or right** to move through **Main → Fuel → Trip → Tyres → Map → Diagnostics** (it wraps round). **Map** is MotoNav: going to it opens MotoNav full screen on its own (no tacho strip, no swapping to Google Maps; that's the swipe-down map view), and Back in MotoNav comes back to the page you were on. The dash keeps reading the bike, and counting fuel and trip, behind it. The dots at the bottom show where you are. There is no Clock page: the time is in the header of every page.
 
 Everything else is a touch button on the page. There are no tap sequences on the screen.
 
 | Page | What it shows | Buttons |
 |---|---|---|
-| Main | Vertical tacho with peak hold and shift-up/down lights, map, status chips, gear, coolant, **fuel level and range**, battery, throttle, speed | – (swipe down for map view) |
-| Fuel | Range (amber under 60 km, steady red under 10 % of a full tank's range, flashing red under 5 %), tank gauge, average and current L/100 (L/h when stopped), used and km since fill-up, learned factor | **FILL UP** (at any speed): FULL TANK / PARTIAL (PARTIAL can go below zero for fuel taken out, down to what's in the tank), litres with −1 −0.5 +0.5 +1, CANCEL / SAVE |
+| Main | Phone battery bar and % (top left, clock-sized), vertical tacho with peak hold and shift-up/down lights, throttle map (MAP 1 / MAP 2, under the throttle bar), status chips, gear, coolant, **fuel level and range**, battery, throttle, speed with the **posted speed limit** beside it (OpenStreetMap, only when the road has one tagged), and at the bottom **MotoNav's next turn** while it navigates a route (arrow, distance, instruction) | – (swipe down for map view) |
+| Fuel | Range (amber under 60 km, steady red under 10 % of a full tank's range, flashing red under 5 %), tank gauge, average and current L/100 (L/h when stopped), used and km since fill-up, learned factor | **FILL UP** (at any speed): FULL TANK / AMOUNT (AMOUNT can go below zero for fuel taken out, down to what's in the tank), litres with −1 −0.1 +0.1 +1, or **tap the number to type it exactly** (to 0.01 L, for calibration), CANCEL / SAVE |
 | Trip | Today and Since refuel: distance, fuel, L/100, riding time, average and maximum speed | – |
 | Tyres | Front and rear pressure, temperature, reading age, sensor battery (FOBO Bike 2, TPMSII, ITPMS, SYTPMS caps) | **PAIR SENSORS**: tap a sensor in the list, then SET FRONT / SET REAR, SKIP or CANCEL |
-| Map | Heading tape, latitude and longitude (hemisphere, degrees and decimal minutes, e.g. S 33° 53.946′ / E 151° 14.035′), what3words address, north-up trail, waypoints, heading pointer, scale | **− / +** or **pinch** to zoom, **AUTO** zoom, **DROP WPT**, **WAYPOINTS**; tap a waypoint (on the map or in the list) to select it, then **NAVIGATE** or **RENAME**; **hold** one to name it (e.g. Camp, Fuel) |
-| Diagnostics | Link, Bluetooth, GPS sources, battery cranking history, tyre sensors heard | **LIVE \| SIM** data source (the lit half is in use, tap the other to switch; every page header shows an orange SIM tag in SIM). The CAN node follows over Bluetooth: in SIM it sends its made-up test data to the ESP32 dash too, and the "node sending" line shows what it's sending (amber if it doesn't match), **THROTTLE ON / OFF** (shows or hides the throttle bar on the main page, kept across restarts), **NODE UPDATE** (tap: starts the CAN node's Wi-Fi update mode, engine off; hold: the Wi-Fi name and password it joins, home Wi-Fi or the phone hotspot; the "update" line shows the status, see [can-node](../can-node/README.md#over-the-air-updates)), **BRIGHT** level, **SETTINGS** (tap twice: maintenance) |
-
-**Waypoints sheet:** each row shows the waypoint, its distance and compass direction, and ◀ NAV on the one being navigated to. Tap a row to navigate to it (or TracBack). Swipe up and down, or use ▲ ▼, to scroll. "Clear waypoints + trail" needs a second tap. Swipes don't change page while a sheet is open.
-
-**Heading tape (Map page):** across the top, dive-computer style. The heading is in big digits, with its 16-point direction beside it, and a strip of 5° ticks with N, NE, E… labels (red N) slides under a fixed red centre line, over a blue line,, showing 60° either side. The heading comes from the phone's own compass, corrected to true north for where you are (about 12.8° around Sydney), so it works stopped as well as moving, with the phone mounted upright, flat or anywhere between. Without a compass sensor it falls back to the GPS course when moving. While navigating, a yellow triangle on the strip marks the bearing to the next waypoint (an arrow at the edge when it's more than 60° off), a yellow ◀ or ▶ left of the heading shows which way to turn and by how many degrees, and the distance shows on the right. Latitude and longitude sit side by side under the tape.
-
-**Zoom:** pinch, or − and +, to set the map scale by hand. AUTO (lit green) goes back to fitting the trail and the target.
-
-**what3words (Map page):** the 3-word address of where you are, under the latitude and longitude.
-- It needs a free API key from developer.what3words.com. Add it to `local.properties` (never committed) as `w3w.apiKey=your-key`, then rebuild. Until then the line reads "add w3w.apiKey".
-- It needs a data connection on the phone.
-- Nothing is looked up by itself: **tap the red /// logo** to look up where you are. The logo dims and the line reads "looking up…" while it waits. Until the first tap the line reads "tap logo to look up".
-- The key is on the free plan, so there's also a hard cap of 25 lookups a day, counted across restarts (about 750 a month).
-- The last 20 answers are kept. Back on one of those squares, the address shows again by itself, and a tap there doesn't use a lookup. In SIM mode a tap looks up the simulated position, under the same cap.
-- If the plan refuses, the line says "plan has no lookups left". If the key is wrong, it says "API key not accepted".
-- It turns grey when you've moved off the square it describes.
+| Map | [MotoNav](https://github.com/DeepFocusAU/motonav), full screen on its own, with all its features (topo maps, offline routing, turn-by-turn, tracks). The dash has no map, waypoints or compass of its own any more | – |
+| Diagnostics | Link, Bluetooth, GPS sources, battery cranking history, tyre sensors heard | **LIVE \| SIM** data source (the lit half is in use, tap the other to switch; every page header shows an orange SIM tag in SIM). The CAN node follows over Bluetooth: in SIM it sends its made-up test data to the ESP32 dash too, and the "node sending" line shows what it's sending (amber if it doesn't match), **THROTTLE ON / OFF** (shows or hides the throttle bar on the main page, kept across restarts), **NODE UPDATE** (tap: starts the CAN node's Wi-Fi update mode, engine off; hold: the Wi-Fi name and password it joins, home Wi-Fi or the phone hotspot; the "update" line shows the status, see [can-node](../can-node/README.md#over-the-air-updates)), **BRIGHT** level (1/3, 2/3, 3/3, L/P: see [L/Power](#lpower-low-power-mode)), **CAN LOGS** (engine off: the node joins the same Wi-Fi as NODE UPDATE, the phone copies every SD card log it doesn't have yet to `files/canlogs/`, then the node's Wi-Fi goes off again; the "canlogs" line shows progress; node firmware 1.3+, see [can-node](../can-node/README.md#copying-the-logs-off-without-removing-the-card-firmware-13)), **EXIT DASH** (tap twice, stopped: closes the dash and puts the phone back to normal Android), **SETTINGS** (tap twice: maintenance) |
 
 **No link / no CAN data:**
 - **NO LINK** shows on Main when no frames come from the node.
@@ -42,15 +27,18 @@ Everything else is a touch button on the page. There are no tap sequences on the
 
 **Warnings:** tap a warning banner to dismiss it for 5 minutes. The warnings are the same as the ESP32 dash: tyre low, battery bad or weak after a start, and key on with the engine off.
 
-**Key on, engine off:** after 3 minutes with CAN data, 0 rpm and the bike stopped, the warning shows. It plays **two short beeps** at once, then again every 30 s while it stays up (`KEYON_BEEP_REPEAT_MS`). The beeps use the alarm stream, so they play with the phone on silent. With no CAN data there's no warning, because 0 rpm then only means "no data".
+**Key on, engine off:** after 3 minutes with CAN data, 0 rpm and the bike stopped, the warning shows. It plays a loud **beep pattern** at once (6 beeps over 2.7 s at about 2.8 kHz, `KEYON_BEEP_*`), then again every 30 s while it stays up (`KEYON_BEEP_REPEAT_MS`). Dismissing it snoozes it for 5 minutes, then it comes back, so it keeps going until the key is turned off or the engine is started. The beeps use the alarm stream at full volume, so they play with the phone on silent. With no CAN data there's no warning, because 0 rpm then only means "no data".
 
-The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action, 3 = brightness, 4 = Main's split or the Map's waypoint menu.
+The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action, 3 = brightness, 4 = Main's map view.
 
 ## Split screen (map app + tacho strip)
 
-**Swipe down** on any page to open **[MotoNav](https://github.com/DeepFocusAU/motonav)** (default) or **Google Maps** sized to fit between the status bar and a minimalist tacho strip on the bottom 20% of the screen (`SPLIT_STRIP_FRACTION` in `DashConfig.kt`). The strip has the same content as the ESP32 dash's main screen, in this app's styling:
-- horizontal tacho (blue to 6500, amber, red from 7500) with the rpm above it
+**Swipe down** on any page (or go to the Map page) to open **[MotoNav](https://github.com/DeepFocusAU/motonav)** (default) or **Google Maps** full screen, with a minimalist tacho strip over the bottom 20% of the screen (`SPLIT_STRIP_FRACTION` in `DashConfig.kt`). The strip has the same content as the ESP32 dash's main screen, in this app's styling:
+- horizontal tacho (blue to 5000, amber, red from 8000) with the rpm above it
 - gear, with shift-up and shift-down arrows (shift lights flash 5 times a second, `SHIFT_FLASH_MS`)
+
+**Rev ranges** (from the 2023 701 Enduro owner's manual, 7.16): blue to 5000 rpm, amber 5000-8000 (the strong part of the power band, peak torque at 6500), red from 8000, Husqvarna's recommended shift speed. The shift-up light flashes at 8000 rpm, or at 6500 rpm while the coolant is under 35 °C, like the bike's own tacho (`RPM_AMBER`, `SHIFT_RPM`, `SHIFT_RPM_COLD`, `SHIFT_COLD_BELOW_C`).
+
 - coolant and battery volts taking turns (15 s each) above the clock; both show if either is bad
 - road speed
 
@@ -65,20 +53,32 @@ Warnings show on the strip too. The rest of the screen is the map app, and it ta
 
 **How it works:**
 - Android's own split screen can't do this. On the Note 10 its divider only snaps to 50/50 or about 60/40, and an app can't close it.
-- Instead, the map app is launched with window bounds for the space above the strip. Samsung opens it as a pop-up window of exactly that size, so nothing in the map is cut off.
-- The strip is an overlay window. A pop-up stays on top of every app and an app can't close it, so swiping up grows the overlay to the whole display and shows the full dash over the map, and swiping down shrinks it back to the strip. If the dash restarts while a map pop-up is still open, it comes straight back up in the overlay.
-- A thin dark bar covers the status bar and the pop-up's handle bar, so the map window can't be moved, resized, minimised or closed by accident. The strip covers its bottom edge. The status and navigation bars are hidden in split, like the full dash, and the strip sits at the very bottom of the screen. The map uses everything between the bar and the strip. Samsung keeps a pop-up below the status bar's height (about 4% of the screen) even when the bar is hidden, so that band at the top stays dark.
+- Instead, the map app runs full screen and the strip is an overlay window over the bottom of the screen. Swiping up grows the overlay to the whole display and shows the full dash over the map, and swiping down shrinks it back to the strip.
+- MotoNav is told the strip's height (a launch extra, and a broadcast when it changes), so it hides the status and navigation bars, uses the whole screen above the strip and keeps its buttons clear of it. Google Maps doesn't know about the strip, so its bottom bar sits under it.
+- Samsung pop-up windows aren't used: they always start below the status bar, which left a dark band at the top, and they stay above full-screen apps, which broke swapping back to MotoNav. `Dash.MapApp.popup` keeps that path for an app that needs it.
+- The strip stays pinned to the bottom edge, even when the navigation bar is swiped in.
 - Typing in the map app works: tap the map or its search box and the strip hands it the keyboard (the navigation bar shows while it has it, and the keyboard covers the strip). Touch the strip to take it back and hide the bars again.
+- **Full-screen MotoNav:** MotoNav shows a small **DASH** tab at the bottom edge of the map. Tap it to hide the strip and give MotoNav the whole screen; tap it again (chevron up) to bring the strip back. Opening the map from the dash, or swiping up to the full dash, always brings the strip back. (MotoNav asks with the broadcast `com.husky701.dash.action.STRIP_VISIBLE`; the dash answers with its usual strip broadcast plus a hidden flag.)
 - The map app keeps running behind the dash, so a MotoNav track keeps recording. To close it, use Android's recent-apps button.
 - A foreground service keeps Bluetooth and GPS running while the map is in front.
 - The first time, Android asks for the **Appear on top** permission. `provision.ps1` grants it in appliance mode, where the map apps are also allowed in lock task.
 
 **GPS and time come from the phone.**
 - Position, speed and course come from the Note 10's own GNSS, which is much better than the node's NEO-6M. The node's GPS is only used if the phone has no fix.
+## L/Power (low power mode)
+
+The last step of the brightness cycle (1/3 -> 2/3 -> 3/3 -> **L/P** -> 1/3). It comes on by itself when the phone battery drops below 25 % and goes off again at 30 %; stepping out of it by hand keeps it off until the battery recovers. It does not change the brightness. The main page header shows an outlined **L/P** tag while it's on.
+
+- Black background and a monochrome (grey) dash, on the dash and the tacho strip. On the Note 10's OLED screen black pixels draw no power. Warning banners stay in colour.
+- Labels, scales and outlines are dimmer grey; the readings (speed, gear, clock, values) stay white.
+- The dash redraws 20 times a second instead of every screen frame, and asks for 60 Hz (the S23 FE's screen runs at up to 120 Hz).
+- Tyre sensor scans run in short bursts.
+- MotoNav follows it (sent with every launch and on every change): its map goes dark (inverted, black paper) and draws at most 15 frames a second. Without the dash, MotoNav uses the same 25 % battery rule itself.
+
 - The clock, the trip's day change and night dimming (19:00 to 06:30) use the phone's clock and time zone.
 - In SIM mode the simulated route is used instead, so the map can be tried on the bench.
 
-**Saved state:** fuel, trips, waypoints, trail, paired tyre sensors and battery history survive restarts. Nothing is saved while the source is SIM.
+**Saved state:** fuel, trips, paired tyre sensors and battery history survive restarts. Nothing is saved while the source is SIM.
 
 ## Appliance mode
 
@@ -88,6 +88,7 @@ The phone is set up as an Android **dedicated device**. This app is made device 
 - The dash is pinned. There is no status bar, notification shade, home, back or recents button, and no lock screen.
 - Bluetooth permissions are granted automatically, so there are no pop-ups.
 - The screen stays on while powered. Two minutes after bike power goes off, the screen turns off. It comes back on when power returns.
+- The CAN node's Bluetooth works as a second ignition signal: when its frames start arriving (key on), the screen wakes straight into the dash, with no lock screen. If the phone isn't charging from the bike, the screen stays on while the node is sending and turns off two minutes after it stops (`NODE_LINK_GAP_MS`).
 - System updates can only install between 02:00 and 04:00.
 - Samsung extras (Bixby, Game Launcher, Facebook and so on) are disabled.
 
@@ -99,6 +100,8 @@ powershell -ExecutionPolicy Bypass -File tools\provision.ps1
 ```
 
 **Maintenance:** on the Diagnostics page, tap **SETTINGS**, then tap it again within 5 s. The dash unpins and opens Settings, and it locks again at the next restart.
+
+**Exit to normal Android:** on the Diagnostics page, tap **EXIT DASH**, then tap it again within 5 s (only with the bike stopped). The dash closes and the phone goes back to Samsung's home screen, with the status bar, lock screen and normal screen timeout. It stays that way after a restart. To go back to the dash, open **Husky701 Dash** from the app drawer: it locks the phone into appliance mode again. The first time Home is pressed afterwards, Android may ask which home app to use: pick One UI Home, Always. Apps disabled by `provision.ps1` (camera, gallery, Chrome and so on) stay disabled; `-Release` re-enables them.
 
 **Undo everything:** `tools\provision.ps1 -Release`.
 

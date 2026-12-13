@@ -11,6 +11,8 @@
 // - An upload is checked (MD5, and the OTA password) before the node switches to it, so an
 //   interrupted upload leaves the old firmware running.
 // - A firmware built without an OTA password (secrets.ini missing) refuses update mode.
+// - While joined, the SD card's CAN logs can also be downloaded (log_server.h); the status then
+//   reads "ready <IP> key <code>", and the phone's CAN LOGS button uses that.
 #pragma once
 #include <Arduino.h>
 
@@ -29,13 +31,17 @@ public:
 
     State state() const { return state_; }
     bool active() const { return state_ == State::Connecting || state_ == State::Ready || state_ == State::Updating; }
-    // Short text for the phone and the status line, e.g. "ready 192.168.43.57".
+    // Short text for the phone and the status line, e.g. "ready 192.168.43.57 key 1a2b3c4d".
     const String &status() const { return status_; }
     // Bumped every time status() changes, so it can be sent on change.
     uint32_t statusSeq() const { return statusSeq_; }
+    // At power-on: if the last restart was a crash or watchdog, says so in the status
+    // ("off: restarted after a crash"), so the phone shows it after a failed log copy or update.
+    void noteRestart();
 
 private:
     void setStatus(const String &s);
+    String readyText() const;
     State    state_ = State::Off;
     String   status_ = "off";
     uint32_t statusSeq_ = 0;
@@ -43,6 +49,8 @@ private:
     bool     otaStarted_ = false;
     int      lastPct_ = 0;
     const char *failWhy_ = nullptr;
+    String   logKey_;                // for the SD log download, see log_server.h
+    uint32_t logRequests_ = 0;
 };
 
 extern WifiOta wifiOta;

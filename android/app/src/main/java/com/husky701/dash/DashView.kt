@@ -5,7 +5,7 @@
 // Styling is a dark slate gradient, a pale sage segmented tacho that widens with rpm,
 // a red zone, a yellow gear on a grey block and thin orange accents.
 //
-// Pages (1 tap cycles): Main -> Fuel -> Trip -> Tyres -> Map -> GPS data -> Diagnostics.
+// Pages (1 tap cycles): Main -> Fuel -> Trip -> Tyres -> (Map: opens MotoNav) -> Diagnostics.
 // All logic lives in Dash; this class only draws.
 package com.husky701.dash
 
@@ -13,6 +13,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -39,8 +41,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     private val bgTop = Color.rgb(36, 50, 57)
     private val bgBottom = Color.rgb(10, 16, 19)
     private val text = Color.WHITE
-    private val label = Color.rgb(150, 165, 168)
-    private val faint = Color.rgb(70, 86, 90)
+    // L/Power: labels, scales and outlines dimmer (fewer lit OLED pixels); the readings stay white
+    private val label get() = if (dash.lowPower) Color.rgb(88, 92, 94) else Color.rgb(150, 165, 168)
+    private val faint get() = if (dash.lowPower) Color.rgb(40, 44, 46) else Color.rgb(70, 86, 90)
     private val panel = Color.argb(120, 8, 14, 17)
     private val orange = Color.rgb(242, 160, 30)
     private val sage = Color.rgb(196, 210, 186)
@@ -73,8 +76,22 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         override fun run() {
             dash.tick()
             invalidate()
-            postOnAnimation(this)
+            // L/Power: a few redraws a second instead of every screen frame
+            if (dash.lowPower) postDelayed(this, DashConfig.LOW_POWER_FRAME_MS) else postOnAnimation(this)
         }
+    }
+
+    /**
+     * L/Power look: everything drawn through this goes grey (brightened a little, so dim colours
+     * like the red zone stay readable), on plain black. On the Note 10's OLED black pixels are off.
+     */
+    private val monoPaint = Paint().apply {
+        val g = 1.25f
+        colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            0.299f * g, 0.587f * g, 0.114f * g, 0f, 0f,
+            0.299f * g, 0.587f * g, 0.114f * g, 0f, 0f,
+            0.299f * g, 0.587f * g, 0.114f * g, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f)))
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); postOnAnimation(frameLoop) }
@@ -92,7 +109,6 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     private val buttons = ArrayList<Btn>()
     private var downX = 0f
     private var downY = 0f
-    private var navFirst = 0          // first row shown in the waypoint sheet
 
     private var multiTouch = false
     private var held = false          // a long press fired: the lift is not a tap
@@ -103,15 +119,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         b()
         invalidate()
     }
-    private val pinch by lazy {
-        android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { dash.nav.zoomScale(d.scaleFactor); return true }
-        })
-    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!compact && dash.page == Dash.Page.GPS && !dash.overlayOpen) pinch.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; multiTouch = false; held = false
@@ -135,8 +145,6 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                     // strip: swipe left or right = the other map app
                     performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                     dash.swapMapApp()
-                } else if (dash.nav.menuOpen && kotlin.math.abs(dy) > W * 0.08f && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
-                    navFirst += if (dy < 0) 4 else -4          // swipe the waypoint list
                 } else if (kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.3f &&
                            kotlin.math.abs(dy) > (if (compact) H * 0.25f else H * 0.10f)) {
                     // swipe down: map + strip; swipe up on the strip: back to the full dash
@@ -208,13 +216,17 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawRect(0f, 0f, W, H, bgPaint)
+        val low = dash.lowPower
+        if (low) c.drawColor(Color.BLACK) else c.drawRect(0f, 0f, W, H, bgPaint)
         buttons.clear()
         // behind the map window the activity draws plain background; the overlay draws the dash
         if (SplitScreen.showing && !SplitScreen.isOverlay(this)) return
-        c.drawRect(0f, 0f, W, H, glowPaint)
+        if (!low) c.drawRect(0f, 0f, W, H, glowPaint)
+        // L/Power: the dash in grey; warnings stay in colour on top (drawn after the restore)
+        val layer = if (low) c.saveLayer(null, monoPaint) else -1
         if (compact) {
             drawCompact(c)
+            if (layer >= 0) c.restoreToCount(layer)
             dash.alert?.let { drawAlert(c, it) }
             dash.toast?.let { drawToast(c, it) }
             return
@@ -224,17 +236,17 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             Dash.Page.FUEL -> drawFuel(c)
             Dash.Page.TRIP -> drawTrip(c)
             Dash.Page.TYRES -> drawTyres(c)
-            Dash.Page.GPS -> drawMap(c)
+            Dash.Page.MAP -> drawMain(c)          // never the current page: it opens MotoNav
             Dash.Page.DIAG -> drawDiag(c)
         }
-        drawPageDots(c)
+        if (dash.page != Dash.Page.MAIN) drawPageDots(c)      // main page: the turn-by-turn row uses the bottom
         if (dash.page == Dash.Page.MAIN) {
             if (!alive) drawNoLink(c, "NO LINK", H * 0.56f, H * 0.07f)
             else if (!dash.canOk) drawNoLink(c, "NO CAN DATA", H * 0.56f, H * 0.07f)
         }
         if (dash.fuel.editing) drawFuelEditor(c)
         if (dash.tpms.pairing) drawPairing(c)
-        if (dash.nav.menuOpen) drawNavMenu(c)
+        if (layer >= 0) c.restoreToCount(layer)
         dash.alert?.let { drawAlert(c, it) }
         dash.toast?.let { drawToast(c, it) }
     }
@@ -243,23 +255,53 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     private fun clockText(): String = String.format(Locale.US, "%02d:%02d", dash.now.hour, dash.now.minute)
 
     /** Title (orange) top left, clock top right, orange rule underneath. Optional centre text. */
-    private fun drawHeader(c: Canvas, title: String, centre: String? = null, centreCol: Int = text) {
+    private fun drawHeader(c: Canvas, title: String, centre: String? = null, centreCol: Int = text, phoneBattery: Boolean = false) {
         val base = H * 0.058f
         labels.textAlign = Paint.Align.LEFT
         labels.textSize = H * 0.030f
         labels.color = orange
         labels.isFakeBoldText = true
-        c.drawText(title, W * 0.06f, base, labels)
-        if (dash.source == Dash.Source.SIM) {
-            // made-up data: say so on every page
-            val x = W * 0.06f + labels.measureText(title) + W * 0.025f
-            labels.textSize = H * 0.020f
-            val w = labels.measureText("SIM") + W * 0.03f
-            rect.set(x, base - H * 0.024f, x + w, base + H * 0.002f)
-            fill.color = orange
-            c.drawRoundRect(rect, H * 0.006f, H * 0.006f, fill)
-            labels.color = Color.BLACK
-            c.drawText("SIM", x + W * 0.015f, base - H * 0.004f, labels)
+        val titleW = if (phoneBattery) drawPhoneBattery(c, W * 0.06f, base) else {
+            c.drawText(title, W * 0.06f, base, labels)
+            labels.measureText(title)
+        }
+        labels.textSize = H * 0.030f
+        labels.isFakeBoldText = true
+        val chipX = W * 0.06f + titleW + W * 0.025f
+        // SIM and L/P tags, stacked in the clock's height between the title (or battery %) and the
+        // clock, and only drawn where they clear it (a clock-sized battery % leaves little room)
+        val tags = buildList {
+            if (dash.source == Dash.Source.SIM) add("SIM")
+            if (phoneBattery && dash.lowPower) add("L/P")
+        }
+        if (tags.isNotEmpty()) {
+            digits.textSize = H * 0.060f
+            val clockLeft = W * 0.94f - digits.measureText(clockText()) - W * 0.02f
+            labels.textSize = H * 0.018f
+            val tw = tags.maxOf { labels.measureText(it) } + W * 0.03f
+            if (chipX + tw <= clockLeft) {
+                val th = H * 0.019f
+                val gapT = H * 0.004f
+                val total = tags.size * th + (tags.size - 1) * gapT
+                var y = base + H * 0.008f - H * 0.0215f - total / 2f     // centred on the clock digits
+                for (tag in tags) {
+                    rect.set(chipX, y, chipX + tw, y + th)
+                    if (tag == "SIM") {                                   // made-up data: filled orange
+                        fill.color = orange
+                        c.drawRoundRect(rect, H * 0.005f, H * 0.005f, fill)
+                        labels.color = Color.BLACK
+                    } else {                                              // L/Power: outline, fewer lit pixels
+                        stroke.color = text
+                        stroke.strokeWidth = 2.5f
+                        c.drawRoundRect(rect, H * 0.005f, H * 0.005f, stroke)
+                        labels.color = text
+                    }
+                    labels.textAlign = Paint.Align.CENTER
+                    c.drawText(tag, chipX + tw / 2f, y + th / 2f + labels.textSize * 0.36f, labels)
+                    labels.textAlign = Paint.Align.LEFT
+                    y += th + gapT
+                }
+            }
         }
         labels.isFakeBoldText = false
 
@@ -281,6 +323,70 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             floatArrayOf(0f, 0.15f, 0.85f, 1f), Shader.TileMode.CLAMP)
         c.drawRect(W * 0.04f, H * 0.074f, W * 0.96f, H * 0.074f + 4f, fill)
         fill.shader = null
+    }
+
+    // ---- phone battery (main page header) ----
+    private var phoneBattPct = -1
+    private var phoneCharging = false
+    private var phoneBattReadMs = 0L
+
+    /** The phone's own battery, read from the sticky broadcast at most every 10 s. */
+    private fun readPhoneBattery() {
+        val now = SystemClock.elapsedRealtime()
+        if (phoneBattReadMs != 0L && now - phoneBattReadMs < 10_000) return
+        phoneBattReadMs = now
+        val b = runCatching { context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) }.getOrNull() ?: return
+        val level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        phoneBattPct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        phoneCharging = b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+    }
+
+    /** Battery bar and % at [x], text baseline [base]. Returns the width it took. */
+    private fun drawPhoneBattery(c: Canvas, x: Float, base: Float): Float {
+        readPhoneBattery()
+        val pct = phoneBattPct
+        // sized to sit beside the clock-sized %: centred on the digits (clock baseline is base + 0.008 H)
+        val bw = W * 0.10f
+        val bh = H * 0.030f
+        val top = base - H * 0.0133f - bh / 2f
+        val col = when {
+            pct < 0 -> label
+            pct <= 15 -> if (phoneCharging || flashOn()) red else faint
+            pct <= 30 -> amber
+            else -> sage
+        }
+        // body, fill and nub
+        rect.set(x, top, x + bw, top + bh)
+        stroke.color = label
+        stroke.strokeWidth = 2.5f
+        c.drawRoundRect(rect, bh * 0.2f, bh * 0.2f, stroke)
+        if (pct > 0) {
+            val inset = 4f
+            rect.set(x + inset, top + inset, x + inset + (bw - 2 * inset) * pct / 100f, top + bh - inset)
+            fill.color = col
+            c.drawRect(rect, fill)
+        }
+        fill.color = label
+        c.drawRect(x + bw, top + bh * 0.3f, x + bw + W * 0.008f, top + bh * 0.7f, fill)
+        // % (with a + while charging), the same font, size and baseline as the clock
+        digits.textAlign = Paint.Align.LEFT
+        digits.textSize = H * 0.060f
+        digits.color = if (pct in 0..15 && !phoneCharging) col else text
+        val s = if (pct < 0) "--%" else "$pct%${if (phoneCharging) "+" else ""}"
+        val tx = x + bw + W * 0.030f
+        c.drawText(s, tx, base + H * 0.008f, digits)
+        return tx - x + digits.measureText(s)
+    }
+
+    /** Main page: the throttle map (MAP 1 / MAP 2), under the throttle bar. */
+    private fun drawThrottleMap(c: Canvas) {
+        labels.textAlign = Paint.Align.LEFT
+        labels.textSize = H * 0.026f
+        labels.isFakeBoldText = true
+        labels.color = canCol(orange)
+        c.drawText(if (!dash.canOk) "MAP -" else if (t.has(Telem.FLAG_MAP2)) "MAP 2" else "MAP 1", W * 0.42f, H * 0.725f, labels)
+        labels.isFakeBoldText = false
     }
 
     /** A value tile: small grey label, big white value, small unit. */
@@ -344,25 +450,34 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         fill.shader = null
     }
 
-    /** Red at empty, amber where the low-range warnings start, green above. */
+    /**
+     * Red, amber, green in thirds of the tank, fading smoothly into each other:
+     * each colour is pure in the middle of its third, so the blends are
+     * half-and-half right on the 1/3 and 2/3 boundaries.
+     */
     private fun fuelBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float) {
         val f = dash.fuel
-        // where the range warnings fall on the tank, from the current km per litre
-        val fullKm = if (f.litres > 0.5f && f.rangeKm > 1f) f.rangeKm / f.litres * f.capacity else 0f
-        val redF = DashConfig.FUEL_RED_FRACTION
-        val ambF = if (fullKm > 0f) (DashConfig.FUEL_LOW_AMBER_KM / fullKm).coerceIn(redF + 0.05f, 0.6f) else 0.25f
         drawFineBar(c, left, right, y, bh, f.litres / f.capacity,
-            intArrayOf(red, red, amber, amber, green, green),
-            floatArrayOf(0f, redF * 0.8f, redF * 1.15f, ambF * 0.9f, ambF * 1.15f, 1f))
+            intArrayOf(red, red, amber, green, green),
+            floatArrayOf(0f, 1f / 6f, 0.5f, 5f / 6f, 1f))
     }
 
-    /** 40 to 120 °C: blue while cold, amber when warm, red when hot. */
+    /**
+     * 40 to 142 °C, fading blue while cold, amber when warm and while the fan cycles,
+     * up to the fan's ceiling at 2/3 of the bar; red for the last third, where
+     * the fan isn't coping.
+     */
     private fun coolantBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float, coolC: Float?) {
-        fun at(cDeg: Float) = ((cDeg - 40f) / 80f).coerceIn(0f, 1f)
+        val lo = DashConfig.COOLANT_SCALE_MIN_C
+        val span = DashConfig.COOLANT_SCALE_MAX_C - lo
+        fun at(cDeg: Float) = ((cDeg - lo) / span).coerceIn(0f, 1f)
+        val redAt = DashConfig.COOLANT_RED_FRACTION
+        // amber fades into red across the 2/3 mark: half-and-half at COOLANT_RED_C,
+        // pure red a little beyond it
         drawFineBar(c, left, right, y, bh, coolC?.let { at(it) },
             intArrayOf(blue, blue, amber, amber, red, red),
             floatArrayOf(0f, at(DashConfig.COOLANT_COLD_C) * 0.85f, at(DashConfig.COOLANT_COLD_C + 15f),
-                at(DashConfig.COOLANT_HOT_C - 5f), at(DashConfig.COOLANT_WARN_C), 1f))
+                redAt - 0.05f, redAt + 0.05f, 1f))
     }
 
     private fun f0(v: Float) = String.format(Locale.US, "%.0f", v)
@@ -383,7 +498,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
     // ================================================================== Main
     private fun drawMain(c: Canvas) {
-        drawHeader(c, if (t.has(Telem.FLAG_MAP2)) "MAP 2" else "MAP 1")
+        drawHeader(c, "", phoneBattery = true)
         drawTacho(c)
         drawChips(c)
         drawGear(c)
@@ -391,8 +506,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         drawFuelGauge(c)
         drawBattery(c)
         if (dash.showThrottle) drawThrottle(c)
+        drawThrottleMap(c)
         drawSpeed(c)
-        drawFooter(c)
+        drawNavRow(c)
     }
 
     private fun drawTacho(c: Canvas) {
@@ -451,7 +567,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = h * 0.050f
         for (k in 0..segs) {
             val y = rpmToY(k * 1000f)
-            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM + 500) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), x0 + widthAt(y) + w * 0.025f, y + digits.textSize * 0.35f, digits)
         }
         labels.textAlign = Paint.Align.LEFT
@@ -632,7 +748,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.color = if (dash.logic.speedFromGps) text else canCol(text)      // wheel speed comes from CAN
         val baseY = H * 0.885f
         val right = W * 0.80f
-        c.drawText(spd?.let { f0(it) } ?: "--", right, baseY, digits)
+        val spdText = spd?.let { f0(it) } ?: "--"
+        c.drawText(spdText, right, baseY, digits)
+        // posted speed limit (OpenStreetMap), left of the speed, only when the road has one
+        dash.speedLimit?.limitKmh?.let { lim ->
+            val room = right - digits.measureText(spdText) - W * 0.03f - W * 0.06f
+            val d = minOf(H * 0.095f, room)
+            if (d > H * 0.045f) drawLimitSign(c, W * 0.06f + d / 2f, baseY - digits.textSize * 0.36f, d, lim)
+        }
         labels.textAlign = Paint.Align.LEFT
         labels.textSize = H * 0.026f
         labels.color = text
@@ -644,26 +767,107 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         }
     }
 
-    private fun drawFooter(c: Canvas) {
+    /** Bottom row: the next turn from MotoNav while it navigates a route, otherwise empty.
+     *  Arrow and distance fill the row's height; the instruction sits to the right, on up to two lines. */
+    private fun drawNavRow(c: Canvas) {
+        val st = dash.route?.step ?: return
         stroke.color = faint
         stroke.strokeWidth = 2f
-        c.drawLine(W * 0.06f, H * 0.915f, W * 0.94f, H * 0.915f, stroke)
-        val y = H * 0.945f
-        labels.textSize = H * 0.018f
-        labels.textAlign = Paint.Align.LEFT
-        labels.color = label
-        val src = if (dash.source == Dash.Source.SIM) "SIM" else "BLE"
-        c.drawText("$src  ${f0(dash.parser.stats.framesPerSec)} fps", W * 0.06f, y, labels)
-        labels.textAlign = Paint.Align.RIGHT
-        c.drawText(if (dash.gps.fix) "GPS  ${dash.gps.sats} sats" else "GPS  no fix", W * 0.94f, y, labels)    }
+        c.drawLine(W * 0.06f, H * 0.904f, W * 0.94f, H * 0.904f, stroke)
+        val top = H * 0.910f
+        val bottom = minOf(H * 0.978f, H - bottomGestureInset() - H * 0.006f)   // clear of the gesture bar
+        val rowH = bottom - top
+        val col = when { st.arrived -> green; st.offRoute -> amber; else -> text }
+        drawTurnArrow(c, W * 0.05f, top, rowH, st.type, col)
+        var x = W * 0.05f + rowH + W * 0.025f
 
-    private fun drawChevron(c: Canvas, cx: Float, cy: Float) {
-        stroke.color = orange
-        stroke.strokeWidth = 5f
-        c.drawLine(cx - W * 0.10f, cy - H * 0.004f, cx - W * 0.02f, cy - H * 0.004f, stroke)
-        c.drawLine(cx + W * 0.02f, cy - H * 0.004f, cx + W * 0.10f, cy - H * 0.004f, stroke)
-        c.drawLine(cx - W * 0.02f, cy - H * 0.004f, cx, cy + H * 0.006f, stroke)
-        c.drawLine(cx, cy + H * 0.006f, cx + W * 0.02f, cy - H * 0.004f, stroke)
+        // distance: number as tall as the row, unit small beside it
+        if (!st.arrived) {
+            val d = RouteGuide.formatDist(st.distM)
+            val num = d.substringBefore(' ')
+            val unit = d.substringAfter(' ', "")
+            digits.textAlign = Paint.Align.LEFT
+            digits.textSize = rowH / 0.72f              // cap height = row height
+            digits.color = col
+            c.drawText(num, x, bottom, digits)
+            x += digits.measureText(num) + W * 0.012f
+            labels.textAlign = Paint.Align.LEFT
+            labels.textSize = H * 0.024f
+            labels.color = col
+            c.drawText(unit, x, bottom, labels)
+            x += labels.measureText(unit) + W * 0.035f
+        }
+
+        // instruction: smaller, to the right, wrapped over up to two lines, centred in the row
+        labels.textAlign = Paint.Align.LEFT
+        labels.textSize = H * 0.020f
+        labels.color = col
+        val room = W * 0.95f - x
+        val lines = wrap(if (st.arrived) "Arrived" else st.instruction, room, 2)
+        val lineH = labels.textSize * 1.18f
+        var y = top + rowH / 2f - lineH * (lines.size - 1) / 2f + labels.textSize * 0.36f
+        for (l in lines) { c.drawText(l, x, y, labels); y += lineH }
+    }
+
+    /** Splits text into at most [max] lines that fit [width] with the current label paint; "…" if cut. */
+    private fun wrap(text: String, width: Float, max: Int): List<String> {
+        val out = ArrayList<String>()
+        var rest = text.trim()
+        while (rest.isNotEmpty() && out.size < max) {
+            if (labels.measureText(rest) <= width) { out += rest; rest = ""; break }
+            var cut = rest.length
+            while (cut > 1 && labels.measureText(rest, 0, cut) > width) cut--
+            val space = rest.lastIndexOf(' ', cut)
+            if (space > 0) cut = space
+            out += rest.substring(0, cut).trimEnd()
+            rest = rest.substring(cut).trimStart()
+        }
+        if (rest.isNotEmpty() && out.isNotEmpty()) {
+            var last = out.removeAt(out.size - 1)
+            while (last.length > 1 && labels.measureText("$last…") > width) last = last.dropLast(1)
+            out += last.trimEnd() + "…"
+        }
+        return out
+    }
+
+    /** Turn arrow in an s-by-s box at (x, y), the same shapes as MotoNav's (Valhalla manoeuvre types). */
+    private fun drawTurnArrow(c: Canvas, x: Float, y: Float, s: Float, type: Int, col: Int) {
+        stroke.color = col
+        stroke.strokeWidth = s * 0.13f
+        fill.color = col
+        if (type == 4 || type == 5 || type == 6) {             // destination: a target
+            c.drawCircle(x + s / 2, y + s / 2, s * 0.32f, stroke)
+            c.drawCircle(x + s / 2, y + s / 2, s * 0.12f, fill)
+            return
+        }
+        if (type == 12 || type == 13) {                         // U-turn: up, over, down
+            val l = x + s * 0.3f; val r = x + s * 0.7f
+            val (a, b) = if (type == 12) l to r else r to l
+            c.drawLine(a, y + s * 0.85f, a, y + s * 0.35f, stroke)
+            rect.set(l, y + s * 0.15f, r, y + s * 0.55f)
+            c.drawArc(rect, 180f, 180f, false, stroke)
+            c.drawLine(b, y + s * 0.35f, b, y + s * 0.6f, stroke)
+            path.reset()
+            path.moveTo(b - s * 0.14f, y + s * 0.55f); path.lineTo(b + s * 0.14f, y + s * 0.55f); path.lineTo(b, y + s * 0.78f); path.close()
+            c.drawPath(path, fill)
+            return
+        }
+        val angle = when (type) {
+            9, 18, 20, 23, 37 -> 45f      // slight right, ramp/exit/stay right, merge right
+            10, 2 -> 90f                  // right
+            11 -> 135f                    // sharp right
+            14 -> -135f                   // sharp left
+            15, 3 -> -90f                 // left
+            16, 19, 21, 24, 38 -> -45f    // slight left, ramp/exit/stay left, merge left
+            else -> 0f
+        }
+        c.save()
+        c.rotate(angle, x + s / 2, y + s / 2)
+        c.drawLine(x + s / 2, y + s * 0.9f, x + s / 2, y + s * 0.3f, stroke)
+        path.reset()
+        path.moveTo(x + s / 2, y + s * 0.08f); path.lineTo(x + s * 0.78f, y + s * 0.4f); path.lineTo(x + s * 0.22f, y + s * 0.4f); path.close()
+        c.drawPath(path, fill)
+        c.restore()
     }
 
     // ================================================================== Split-screen strip
@@ -725,7 +929,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = H * 0.075f
         for (k in 1..DashConfig.RPM_MAX / 1000) {
             val x = left + (right - left) * k * 1000f / DashConfig.RPM_MAX
-            digits.color = if (k * 1000 > DashConfig.SHIFT_RPM) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), min(x, right - digits.textSize * 0.3f), barBottom + H * 0.085f, digits)
         }
         stroke.color = red
@@ -774,11 +978,15 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textAlign = Paint.Align.RIGHT
         digits.textSize = ph * 0.78f
         val spdText = logic.speedKmh?.let { f0(it) } ?: "--"
-        val spdRoom = (sx1 - sx0) - W * 0.05f
+        // posted speed limit: a sign on the left of the panel, below the fan icon, when known
+        val lim = dash.speedLimit?.limitKmh
+        val signD = ph * 0.62f
+        val spdRoom = (sx1 - sx0) - W * 0.05f - (if (lim != null) signD + W * 0.02f else 0f)
         val spdW = digits.measureText("888")
         if (spdW > spdRoom) digits.textSize *= spdRoom / spdW
         digits.color = if (logic.speedFromGps) text else canCol(text)
         c.drawText(spdText, sx1 - W * 0.025f, (top + bottom) / 2f + digits.textSize * 0.36f, digits)
+        if (lim != null) drawLimitSign(c, sx0 + W * 0.02f + signD / 2f, top + ph * 0.56f, signD, lim)
 
         // touch: speed panel = other map app, no label (swipe left/right does the same; swipe up for the full dash)
         buttons.add(Btn(RectF(sx0, top, sx1, bottom)) { dash.swapMapApp() })
@@ -916,7 +1124,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
     private fun drawFuelEditor(c: Canvas) {
         val f = dash.fuel
-        val r = drawSheet(c, "FILL-UP", emptyList())
+        val r = drawSheet(c, "FILL-UP", emptyList(), tall = true)
         val l = r.left + r.width() * 0.05f
         val rr = r.right - r.width() * 0.05f
         val gap = r.width() * 0.04f
@@ -925,21 +1133,30 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         var y = r.top + H * 0.075f
         val bh = H * 0.058f
         button(c, l, y, l + half, y + bh, "FULL TANK", selected = f.editFull) { f.editSetFull(true) }
-        button(c, rr - half, y, rr, y + bh, "PARTIAL", selected = !f.editFull) { f.editSetFull(false) }
-        // litres
-        y += bh + H * 0.065f
+        button(c, rr - half, y, rr, y + bh, "AMOUNT", selected = !f.editFull) { f.editSetFull(false) }
+        // litres (the number's box sits clear of the buttons above)
+        y += bh + H * 0.105f
         digits.textAlign = Paint.Align.CENTER
         digits.textSize = H * 0.075f
         digits.color = yellow
-        c.drawText("${f1(f.editLitres)} L", r.centerX(), y, digits)
+        val litresText = "${String.format(Locale.US, "%.2f", f.editLitres)} L"
+        c.drawText(litresText, r.centerX(), y, digits)
+        // tap the number to type it exactly (calibration)
+        val tw = digits.measureText(litresText)
+        val box = RectF(r.centerX() - tw / 2f - W * 0.04f, y - digits.textSize, r.centerX() + tw / 2f + W * 0.04f, y + H * 0.012f)
+        stroke.color = Color.argb(120, 150, 170, 172)
+        stroke.strokeWidth = 2f
+        c.drawRoundRect(box, H * 0.01f, H * 0.01f, stroke)
+        buttons.add(Btn(box) { dash.typeFillLitres() })
         labels.textAlign = Paint.Align.CENTER
         labels.textSize = H * 0.019f
         labels.color = label
         c.drawText(if (f.editFull) "pumped to fill the tank (0 = don't learn)" else if (f.editLitres < 0f) "taken out of the tank" else "added to the tank (minus = taken out)", r.centerX(), y + H * 0.032f, labels)
+        c.drawText("tap the number to type it", r.centerX(), y + H * 0.056f, labels)
         // steppers (clear of CANCEL / SAVE below)
-        y += H * 0.046f
+        y += H * 0.070f
         val q = (rr - l - gap * 3) / 4f
-        val steps = listOf("−1" to -1f, "−0.5" to -0.5f, "+0.5" to 0.5f, "+1" to 1f)
+        val steps = listOf("−1" to -1f, "−0.1" to -0.1f, "+0.1" to 0.1f, "+1" to 1f)
         for ((i, st) in steps.withIndex()) {
             val x = l + i * (q + gap)
             button(c, x, y, x + q, y + bh, st.first) { f.editStepLitres(st.second) }
@@ -1084,413 +1301,6 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         }
     }
 
-    // ================================================================== Map
-    private fun drawMap(c: Canvas) {
-        val nav = dash.nav
-        drawHeader(c, "MAP")
-        val top = H * 0.08f
-        val bottom = H * 0.965f
-        val cx = W / 2f
-        val cy = (top + bottom) / 2f
-        val pxPerM = (bottom - top) / 2f / nav.mapRadiusM
-
-        c.save()
-        c.clipRect(0f, top, W, bottom)
-        // grid rings every quarter radius
-        stroke.color = Color.argb(40, 160, 190, 190)
-        stroke.strokeWidth = 2f
-        for (k in 1..2) c.drawCircle(cx, cy, (bottom - top) / 2f * k / 2f, stroke)
-
-        if (nav.hasPosition) {
-            val me = nav.position
-            fun toScreen(p: NavPoint): Pair<Float, Float> {
-                val (x, y) = NavModel.offsetMeters(me, p)
-                return (cx + x * pxPerM) to (cy - y * pxPerM)
-            }
-            // trail
-            if (nav.trail.size >= 2) {
-                path.reset()
-                nav.trail.forEachIndexed { i, p ->
-                    val (sx, sy) = toScreen(p)
-                    if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
-                }
-                val (lx, ly) = toScreen(me)
-                path.lineTo(lx, ly)
-                stroke.color = cyan
-                stroke.strokeWidth = 8f
-                c.drawPath(path, stroke)
-            }
-            // line to the target
-            if (nav.navigating) {
-                val (tx, ty) = toScreen(nav.targetPos)
-                stroke.color = yellow
-                stroke.strokeWidth = 4f
-                stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(20f, 16f), 0f)
-                c.drawLine(cx, cy, tx, ty, stroke)
-                stroke.pathEffect = null
-            }
-            // waypoints
-            for (wp in nav.waypoints) {
-                val (sx, sy) = toScreen(wp.pos)
-                val target = nav.navigating && !nav.tracBack && wp.id == nav.targetId
-                fill.color = if (target) yellow else orange
-                c.drawCircle(sx, sy, W * 0.030f, fill)
-                if (wp.id == nav.selectedId) {
-                    stroke.color = text; stroke.strokeWidth = 4f
-                    c.drawCircle(sx, sy, W * 0.042f, stroke)
-                }
-                if (!nav.menuOpen) {
-                    val hit = W * 0.065f                       // bigger than the dot, for a gloved finger
-                    val id = wp.id
-                    buttons.add(Btn(RectF(sx - hit, sy - hit, sx + hit, sy + hit), hold = { renameWaypoint(id) }) { openNavMenuAt(id) })
-                }
-                digits.textAlign = Paint.Align.CENTER
-                digits.textSize = W * 0.034f
-                digits.color = Color.BLACK
-                c.drawText(wp.id.toString(), sx, sy + digits.textSize * 0.36f, digits)
-                if (wp.label.isNotEmpty()) {
-                    // the name beside the marker, with a dark edge so it reads over the trail
-                    labels.textAlign = Paint.Align.LEFT
-                    labels.isFakeBoldText = true
-                    labels.textSize = W * 0.034f
-                    labels.style = Paint.Style.STROKE; labels.strokeWidth = 6f; labels.color = Color.BLACK
-                    c.drawText(wp.label, sx + W * 0.040f, sy + labels.textSize * 0.36f, labels)
-                    labels.style = Paint.Style.FILL; labels.color = if (target) yellow else text
-                    c.drawText(wp.label, sx + W * 0.040f, sy + labels.textSize * 0.36f, labels)
-                    labels.isFakeBoldText = false
-                }
-            }
-            // me: pointer when moving, dot when stopped
-            val hdg = dash.headingDeg
-            if (hdg != null) {
-                c.save()
-                c.rotate(hdg, cx, cy)
-                path.reset()
-                val s = W * 0.05f
-                path.moveTo(cx, cy - s * 1.2f); path.lineTo(cx + s * 0.75f, cy + s * 0.8f)
-                path.lineTo(cx, cy + s * 0.35f); path.lineTo(cx - s * 0.75f, cy + s * 0.8f); path.close()
-                fill.color = text
-                c.drawPath(path, fill)
-                stroke.color = Color.BLACK
-                stroke.strokeWidth = 3f
-                c.drawPath(path, stroke)
-                c.restore()
-            } else {
-                fill.color = text
-                c.drawCircle(cx, cy, W * 0.022f, fill)
-                stroke.color = Color.BLACK
-                stroke.strokeWidth = 3f
-                c.drawCircle(cx, cy, W * 0.022f, stroke)
-            }
-        } else {
-            centreNote(c, "WAITING FOR GPS", if (dash.phoneGps?.enabled == false) "turn on Location" else "${dash.gps.sats} satellites", cy)
-        }
-        c.restore()
-
-        // heading tape across the top, then latitude | longitude, then what3words | nav line
-        drawHeadingTape(c, H * 0.080f, H * 0.215f)
-        val tx = W * 0.05f
-        val tw = W * 0.43f
-        digits.color = if (nav.fix) text else faint
-        fun fit(p: Paint, s: String, size: Float) { p.textSize = size; val w = p.measureText(s); if (w > tw) p.textSize = size * tw / w }
-        val lat = if (nav.hasPosition) NavModel.formatDM(nav.position.latE7, true) else "S --° --.---′"
-        val lon = if (nav.hasPosition) NavModel.formatDM(nav.position.lonE7, false) else "E ---° --.---′"
-        fit(digits, lat, H * 0.042f)
-        val ll = min(digits.textSize, run { fit(digits, lon, H * 0.042f); digits.textSize })   // same size for both
-        digits.textSize = ll
-        digits.textAlign = Paint.Align.LEFT
-        c.drawText(lat, tx, H * 0.262f, digits)
-        digits.textAlign = Paint.Align.RIGHT
-        c.drawText(lon, W - tx, H * 0.262f, digits)
-        drawWhat3Words(c, tx, H * 0.302f, W * 0.52f)
-        labels.textAlign = Paint.Align.RIGHT
-        labels.textSize = H * 0.020f
-        labels.color = if (nav.navigating) yellow else label
-        val navLine = when {
-            nav.navigating && nav.arrived -> "ARRIVED"
-            nav.navigating && nav.tracBack -> "TracBack  ${NavModel.formatDist(nav.targetDistM)}"
-            nav.navigating -> (if (nav.targetId != nav.finalId) "${nav.nameOf(nav.targetId)} > ${nav.nameOf(nav.finalId)}" else nav.nameOf(nav.targetId)) + "  ${NavModel.formatDist(nav.targetDistM)}"
-            else -> "${nav.waypoints.size} wpt  ·  ${dash.gps.sats} sats"
-        }
-        c.drawText(navLine, W - tx, H * 0.300f, labels)
-
-        // buttons: zoom, drop, waypoint list
-        val by = H * 0.875f
-        val bh = H * 0.052f
-        button(c, W * 0.04f, by, W * 0.15f, by + bh, "−") { nav.zoom(1) }
-        button(c, W * 0.17f, by, W * 0.28f, by + bh, "+") { nav.zoom(-1) }
-        button(c, W * 0.30f, by, W * 0.44f, by + bh, "AUTO", selected = nav.autoZoom) { nav.zoomAuto() }
-        button(c, W * 0.47f, by, W * 0.69f, by + bh, "DROP WPT", primary = true) { nav.dropWaypoint() }
-        button(c, W * 0.72f, by, W * 0.96f, by + bh, "WAYPOINTS") { openNavMenu() }
-
-        // scale, bottom left; position, bottom right
-        labels.textAlign = Paint.Align.LEFT
-        labels.textSize = H * 0.020f
-        labels.color = label
-        c.drawText("↕ ${NavModel.formatDist(nav.mapRadiusM)}", W * 0.05f, H * 0.952f, labels)
-        labels.textAlign = Paint.Align.RIGHT
-        labels.color = faint
-        c.drawText("pinch to zoom", W * 0.95f, H * 0.952f, labels)
-    }
-
-    /**
-     * what3words: a red /// logo, then the three.word.address (grey when it's for somewhere else).
-     * The API is only called when the logo is tapped; the logo dims while a lookup is on its way.
-     */
-    private fun drawWhat3Words(c: Canvas, x: Float, y: Float, maxW: Float) {
-        val w = dash.w3w
-        val nav = dash.nav
-        val words = w?.words
-        val here = words != null && nav.hasPosition && w.wordsAt?.let { NavModel.distM(it, nav.position) <= 3f } == true
-        val body = when {
-            w == null -> "what3words off"
-            w.busy -> "looking up…"
-            words != null -> words
-            else -> w.status
-        }
-
-        // logo: red rounded square with white slashes
-        val ls = H * 0.040f
-        val top = y - ls * 0.80f
-        rect.set(x, top, x + ls, top + ls)
-        fill.color = if (w?.enabled == true && !w.busy) red else Color.rgb(110, 50, 50)
-        c.drawRoundRect(rect, ls * 0.14f, ls * 0.14f, fill)
-        labels.textAlign = Paint.Align.CENTER
-        labels.isFakeBoldText = true
-        labels.textSize = ls * 0.62f
-        labels.color = Color.WHITE
-        c.drawText("///", rect.centerX(), rect.centerY() + labels.textSize * 0.36f, labels)
-
-        // address
-        val tx = x + ls + W * 0.020f
-        val room = maxW - (tx - x)
-        labels.textAlign = Paint.Align.LEFT
-        labels.textSize = H * 0.028f
-        val tw = labels.measureText(body)
-        if (tw > room) labels.textSize *= room / tw
-        labels.color = if (words == null || w.busy) label else if (here) text else faint
-        c.drawText(body, tx, y, labels)
-        labels.isFakeBoldText = false
-
-        // the logo is the button (with a little slack around it for a gloved finger)
-        if (w != null && w.enabled && nav.hasPosition) {
-            val pad = ls * 0.35f
-            buttons.add(Btn(RectF(x - pad, top - pad, x + ls + pad, top + ls + pad)) { w.lookup(nav.position) })
-        }
-    }
-
-    private val points16 = arrayOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
-    private fun point16(deg: Float) = points16[(((deg + 11.25f) % 360f + 360f) % 360f / 22.5f).toInt() % 16]
-
-    /**
-     * Heading tape, dive-computer style: the heading in big digits, and a strip of 5-degree
-     * ticks with 8-point labels sliding under a fixed red centre line (±60° shown). While
-     * navigating, a yellow triangle on the strip is the bearing to the next waypoint (pinned
-     * to the edge when it's off the strip), and a ◀ / ▶ arrow by the heading says which way
-     * to turn and by how many degrees, with the distance on the other side.
-     */
-    private fun drawHeadingTape(c: Canvas, top: Float, bottom: Float) {
-        val nav = dash.nav
-        val hdg = dash.headingDeg
-        val heading = hdg ?: 0f
-        val cx = W / 2f
-        val l = W * 0.03f
-        val r = W * 0.97f
-        val span = 60f                                    // degrees each side of the centre
-        val pxPerDeg = (r - l) / 2f / span
-        val band = Color.rgb(9, 14, 17)
-        fill.color = band
-        c.drawRect(0f, top, W, bottom, fill)
-
-        val digitBase = top + H * 0.060f
-        val labelBase = top + H * 0.090f
-        val lineY = top + H * 0.122f
-        fun wrap(d: Float) = ((d % 360f) + 540f) % 360f - 180f    // -180..180
-        fun xAt(deg: Float) = cx + wrap(deg - heading) * pxPerDeg
-
-        // ticks and labels (only when there's a heading)
-        if (hdg != null) {
-            val first = (kotlin.math.floor((heading - span) / 5f) * 5).toInt()
-            for (d in first..(first + (2 * span).toInt() + 10) step 5) {
-                val x = xAt(d.toFloat())
-                if (x < l || x > r) continue
-                val dd = ((d % 360) + 360) % 360
-                val major = dd % 10 == 0
-                val len = when { dd % 45 == 0 -> H * 0.024f; major -> H * 0.018f; else -> H * 0.010f }
-                stroke.color = if (dd % 45 == 0) text else label
-                stroke.strokeWidth = if (major) 3.5f else 2f
-                c.drawLine(x, lineY - len, x, lineY, stroke)
-                if (dd % 45 == 0) {
-                    labels.textAlign = Paint.Align.CENTER
-                    labels.isFakeBoldText = true
-                    labels.textSize = H * 0.024f
-                    labels.color = if (dd == 0) red else text
-                    c.drawText(points16[dd / 45 * 2], x, labelBase, labels)
-                    labels.isFakeBoldText = false
-                }
-            }
-        }
-
-        // glowing blue line along the strip
-        val glow = LinearGradient(l, 0f, r, 0f,
-            intArrayOf(Color.TRANSPARENT, blue, blue, Color.TRANSPARENT), floatArrayOf(0f, 0.25f, 0.75f, 1f), Shader.TileMode.CLAMP)
-        fill.shader = glow
-        fill.alpha = 70
-        c.drawRect(l, lineY - H * 0.002f, r, lineY + H * 0.008f, fill)
-        fill.alpha = 255
-        c.drawRect(l, lineY - H * 0.0015f, r, lineY + H * 0.0025f, fill)
-        fill.shader = null
-
-        // edges fade into the band
-        for (left in listOf(true, false)) {
-            val a = if (left) 0f else r - W * 0.12f
-            val b = if (left) l + W * 0.12f else W
-            fill.shader = LinearGradient(a, 0f, b, 0f, if (left) band else Color.TRANSPARENT, if (left) Color.TRANSPARENT else band, Shader.TileMode.CLAMP)
-            c.drawRect(a, labelBase - H * 0.030f, b, lineY - H * 0.002f, fill)
-        }
-        fill.shader = null
-
-        // waypoint bearing: yellow triangle on the line, pinned to the edge when off the strip
-        val navTo = nav.navigating && !nav.arrived && hdg != null
-        val turn = if (navTo) wrap(nav.targetBearingDeg - heading) else 0f
-        if (navTo) {
-            val off = kotlin.math.abs(turn) > span
-            val x = if (off) (if (turn < 0) l + W * 0.02f else r - W * 0.02f) else cx + turn * pxPerDeg
-            val sz = H * 0.016f
-            path.reset()
-            if (off) {                                   // arrow pointing off the strip
-                val dir = if (turn < 0) -1f else 1f
-                path.moveTo(x + dir * sz, lineY - sz * 0.9f)
-                path.lineTo(x - dir * sz * 0.2f, lineY - sz * 1.8f)
-                path.lineTo(x - dir * sz * 0.2f, lineY)
-            } else {
-                path.moveTo(x, lineY - sz * 1.3f)
-                path.lineTo(x + sz * 0.75f, lineY)
-                path.lineTo(x - sz * 0.75f, lineY)
-            }
-            path.close()
-            fill.color = yellow
-            c.drawPath(path, fill)
-        }
-
-        // fixed red centre line
-        val bw = W * 0.016f
-        val barTop = labelBase - H * 0.012f
-        fill.color = red
-        c.drawRect(cx - bw / 2f, barTop, cx + bw / 2f, lineY + H * 0.0025f, fill)
-
-        // heading digits
-        digits.textAlign = Paint.Align.CENTER
-        digits.textSize = H * 0.052f
-        digits.color = if (hdg != null) text else label
-        val hs = if (hdg != null) "${f0(heading) .let { if (it == "360") "0" else it }}°" else "---°"
-        c.drawText(hs, cx, digitBase, digits)
-        val half = digits.measureText(hs) / 2f
-        if (navTo) {
-            // which way to turn, and how far: arrow over the degrees, left of the heading
-            val ax = cx - half - W * 0.07f
-            val sz = H * 0.013f
-            path.reset()
-            if (kotlin.math.abs(turn) < 2f) {
-                path.moveTo(ax, digitBase - H * 0.046f); path.lineTo(ax + sz, digitBase - H * 0.030f); path.lineTo(ax - sz, digitBase - H * 0.030f)
-            } else if (turn < 0) {
-                path.moveTo(ax - sz, digitBase - H * 0.038f); path.lineTo(ax + sz * 0.6f, digitBase - H * 0.047f); path.lineTo(ax + sz * 0.6f, digitBase - H * 0.029f)
-            } else {
-                path.moveTo(ax + sz, digitBase - H * 0.038f); path.lineTo(ax - sz * 0.6f, digitBase - H * 0.047f); path.lineTo(ax - sz * 0.6f, digitBase - H * 0.029f)
-            }
-            path.close()
-            fill.color = yellow
-            c.drawPath(path, fill)
-            digits.textSize = H * 0.024f
-            digits.color = yellow
-            c.drawText(f0(kotlin.math.abs(turn)), ax, digitBase, digits)
-            // distance on the right
-            labels.textAlign = Paint.Align.LEFT
-            labels.textSize = H * 0.022f
-            labels.color = yellow
-            c.drawText(NavModel.formatDist(nav.targetDistM), cx + half + W * 0.04f, digitBase - H * 0.004f, labels)
-        } else if (hdg != null) {
-            labels.textAlign = Paint.Align.LEFT
-            labels.textSize = H * 0.022f
-            labels.color = label
-            c.drawText(point16(heading), cx + half + W * 0.04f, digitBase - H * 0.004f, labels)
-        } else {
-            labels.textAlign = Paint.Align.LEFT
-            labels.textSize = H * 0.020f
-            labels.color = label
-            c.drawText("no compass", cx + half + W * 0.04f, digitBase - H * 0.004f, labels)
-        }
-    }
-
-    private fun openNavMenu() { navFirst = 0; dash.nav.menuOpen() }
-
-    /** Sheet open with this waypoint selected and in view. */
-    private fun openNavMenuAt(id: Int) {
-        val nav = dash.nav
-        nav.menuOpenAt(id)
-        val row = (0 until nav.menuCount).firstOrNull { nav.menuWaypoint(it)?.id == id } ?: 0
-        navFirst = (row - 1).coerceAtLeast(0)
-    }
-
-    /** The keyboard box for a waypoint's name. */
-    private fun renameWaypoint(id: Int) {
-        val w = dash.nav.waypoints.firstOrNull { it.id == id } ?: return
-        val ask = dash.askText ?: return
-        dash.nav.typing = true
-        ask("Name for W${w.id}", w.label) { name ->
-            dash.nav.typing = false
-            if (name != null) dash.nav.renameWaypoint(w.id, name)
-            invalidate()
-        }
-    }
-
-    private fun drawNavMenu(c: Canvas) {
-        val nav = dash.nav
-        val r = drawSheet(c, "WAYPOINTS", listOf("Tap to select · hold to rename · swipe to scroll"), tall = true)
-        val rowH = H * 0.062f
-        val listTop = r.top + H * 0.075f
-        val bh = H * 0.058f
-        val by = r.bottom - H * 0.07f - bh
-        val ay = by - bh - H * 0.015f                 // NAVIGATE / RENAME row for the selected waypoint
-        val visible = ((ay - listTop - H * 0.01f) / rowH).toInt().coerceAtLeast(1)
-        navFirst = navFirst.coerceIn(0, (nav.menuCount - visible).coerceAtLeast(0))
-        var y = listTop
-        for (i in navFirst until min(nav.menuCount, navFirst + visible)) {
-            val lbl = nav.menuLabel(i)
-            rect.set(r.left + W * 0.03f, y, r.right - W * 0.03f, y + rowH * 0.86f)
-            val danger = lbl.startsWith("Tap again")
-            val isNav = lbl.endsWith("◀ NAV")
-            val isSel = nav.selectedId != 0 && nav.menuWaypoint(i)?.id == nav.selectedId
-            fill.color = when { danger -> red; isNav -> Color.argb(120, 255, 212, 0); else -> Color.argb(60, 255, 255, 255) }
-            c.drawRoundRect(rect, rowH * 0.15f, rowH * 0.15f, fill)
-            if (isSel) {
-                stroke.color = orange
-                stroke.strokeWidth = 5f
-                c.drawRoundRect(rect, rowH * 0.15f, rowH * 0.15f, stroke)
-            }
-            labels.textAlign = Paint.Align.LEFT
-            labels.textSize = rowH * 0.40f
-            labels.color = text
-            c.drawText(lbl, rect.left + W * 0.03f, rect.centerY() + labels.textSize * 0.35f, labels)
-            val idx = i
-            val wid = nav.menuWaypoint(i)?.id
-            buttons.add(Btn(RectF(rect), hold = wid?.let { { renameWaypoint(it) } }) { nav.menuSelect(idx) })
-            y += rowH
-        }
-        val l = r.left + r.width() * 0.05f
-        val rr = r.right - r.width() * 0.05f
-        val gap = r.width() * 0.04f
-        val third = (rr - l - gap * 2) / 3f
-        val sel = nav.selected
-        val half = (rr - l - gap) / 2f
-        button(c, l, ay, l + half, ay + bh, if (sel != null) "NAVIGATE TO ${sel.name.uppercase()}" else "NAVIGATE",
-            primary = sel != null, enabled = sel != null) { nav.navigateSelected() }
-        button(c, rr - half, ay, rr, ay + bh, "RENAME", enabled = sel != null) { nav.selected?.let { renameWaypoint(it.id) } }
-        button(c, l, by, l + third, by + bh, "▲", enabled = navFirst > 0) { navFirst -= visible - 1 }
-        button(c, l + third + gap, by, l + 2 * third + gap, by + bh, "▼", enabled = navFirst + visible < nav.menuCount) { navFirst += visible - 1 }
-        button(c, rr - third, by, rr, by + bh, "CLOSE") { nav.menuCancel() }
-    }
-
     // ================================================================== Diagnostics
     private fun drawDiag(c: Canvas) {
         drawHeader(c, "DIAGNOSTICS")
@@ -1506,6 +1316,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             "link    ${if (alive) "OK" else "NO LINK"}  ${"%.1f".format(Locale.US, s.framesPerSec)} fps" to (if (alive) green else red),
             "        ok=${s.framesOk} crc=${s.crcErrors} drops=${s.seqDrops}" to text,
             "ble     ${ble?.state ?: "-"} ${ble?.deviceName ?: ""}" to text,
+            "limit   ${dash.speedLimit?.status ?: "-"}" to text,
             "ridelog ${dash.rideLog?.let { if (it.recording) "REC ${it.fileName}" else "idle ${it.fileName}" } ?: "-"}" to
                 (if (dash.rideLog?.recording == true) green else text),
             "        mtu=${ble?.mtu} rssi=${ble?.rssi} reconn=${ble?.reconnects}" to text,
@@ -1515,6 +1326,12 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                 dash.nodeUpdateStatus?.startsWith("ready") == true -> green
                 dash.nodeUpdateStatus?.let { it.startsWith("failed") || it.startsWith("refused") } == true -> red
                 dash.nodeUpdating -> amber
+                else -> text
+            },
+            "canlogs ${dash.logsStatus ?: "-"}" to when {
+                dash.logsStatus?.startsWith("done") == true -> green
+                dash.logsStatus?.startsWith("failed") == true -> red
+                dash.logsActive -> amber
                 else -> text
             },
             "mode    ${dash.appliance}" to text,
@@ -1533,7 +1350,6 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             "battery ${b.health}  rest ${f1(b.lastRest)} V" to text,
             "        cranks ${b.history.joinToString(" ") { f1(it) }}" to text,
             "tyres   ${dash.tpms.seen().size} sensors heard" to text,
-            "trail   ${dash.nav.trail.size} pts  ${dash.nav.waypoints.size} wpts" to text,
         )
         mono.textAlign = Paint.Align.LEFT
         mono.textSize = W * 0.034f
@@ -1565,6 +1381,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("MAIN PAGE", x0 + bw / 2f, ty - H * 0.010f, labels)
+        // close the dash and give the phone back as normal Android (tap twice, stopped)
+        val ex = x0 + bw + gap
+        button(c, ex, ty, ex + bw, ty + bh, if (dash.exitArmed) "TAP AGAIN" else "EXIT DASH",
+            primary = dash.exitArmed) { dash.exitPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("TO ANDROID", ex + bw / 2f, ty - H * 0.010f, labels)
         // CAN node over-the-air update: tap = start / stop, hold = Wi-Fi details
         val ux = x0 + 2 * (bw + gap)
         button(c, ux, ty, ux + bw, ty + bh, if (dash.nodeUpdating) "STOP UPDATE" else "NODE UPDATE",
@@ -1573,6 +1397,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("HOLD: WI-FI", ux + bw / 2f, ty - H * 0.010f, labels)
+        // copy the CAN node's SD logs to the phone over Wi-Fi (same Wi-Fi as NODE UPDATE)
+        val ly = ty - bh - H * 0.040f
+        button(c, ux, ly, ux + bw, ly + bh, if (dash.logsActive) "GETTING LOGS" else "CAN LOGS",
+            primary = dash.logsActive) { dash.logsPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("SD CARD TO PHONE", ux + bw / 2f, ly - H * 0.010f, labels)
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }
@@ -1638,10 +1470,27 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         buttons.add(Btn(RectF(rect)) { dash.dismissAlert() })      // tap to dismiss for 5 minutes
     }
 
+    private var gestureInsetPx = -1
+
+    @Suppress("DEPRECATION")
+    private fun bottomGestureInset(): Float {
+        if (gestureInsetPx < 0) {
+            val ins = rootWindowInsets ?: return 0f
+            gestureInsetPx = if (android.os.Build.VERSION.SDK_INT >= 30)
+                ins.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars()).bottom
+            else ins.stableInsetBottom
+        }
+        // Gesture nav reports a small inset (about 16 to 24 dp); 3-button nav a larger one.
+        // Cap it so the dots never climb into the page content.
+        return minOf(gestureInsetPx.toFloat(), 32f * resources.displayMetrics.density)
+    }
+
     private fun drawPageDots(c: Canvas) {
         val n = Dash.Page.entries.size
         val r = W * 0.008f
-        val y = H - r * 4f
+        // Keep the dots clear of the gesture bar (S23 FE): the bars are hidden, but the
+        // gesture handle area still sits at the very bottom of the screen.
+        val y = H - maxOf(r * 4f, bottomGestureInset() + r * 2f)
         for (i in 0 until n) {
             fill.color = if (i == dash.page.ordinal) label else faint
             c.drawCircle(W / 2f + (i - (n - 1) / 2f) * r * 4f, y, r, fill)
@@ -1682,6 +1531,27 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
     // ================================================================== icons
     /** Radiator fan: three swept blades round a hub, turning about once a second. */
+    /** Australian-style speed limit sign: white disc, red ring, black number. */
+    private val signPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private fun drawLimitSign(c: Canvas, cx: Float, cy: Float, d: Float, kmh: Int) {
+        val r = d / 2f
+        signPaint.style = Paint.Style.FILL
+        signPaint.color = Color.WHITE
+        c.drawCircle(cx, cy, r, signPaint)
+        signPaint.style = Paint.Style.STROKE
+        signPaint.color = red
+        signPaint.strokeWidth = d * 0.11f
+        c.drawCircle(cx, cy, r - signPaint.strokeWidth / 2f, signPaint)
+        signPaint.style = Paint.Style.FILL
+        signPaint.color = Color.BLACK
+        val s = kmh.toString()
+        signPaint.textSize = d * (if (s.length >= 3) 0.36f else 0.46f)
+        c.drawText(s, cx, cy + signPaint.textSize * 0.36f, signPaint)
+    }
+
     private fun drawFan(c: Canvas, cx: Float, cy: Float, r: Float, col: Int) {
         val base = (SystemClock.elapsedRealtime() % 1000L) / 1000f * 360f
         fill.color = col

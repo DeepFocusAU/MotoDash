@@ -75,7 +75,7 @@ class RideLog(
             sb.append(',').append(d.logic.coolant.name)
             sb.append(',').append(if (d.logic.shiftDown) 1 else 0)
             sb.append(',').append(if (d.logic.shiftUp) 1 else 0)
-            sb.append(',').append(d.speedLimit?.limitKmh ?: "")
+            sb.append(',').append(d.limitKmh ?: "")
             write(sb.toString())
         }
         if (now - lastFlushMs >= FLUSH_MS) {

@@ -753,7 +753,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val spdText = spd?.let { f0(it) } ?: "--"
         c.drawText(spdText, right, baseY, digits)
         // posted speed limit (OpenStreetMap), left of the speed, only when the road has one
-        dash.speedLimit?.limitKmh?.let { lim ->
+        dash.limitKmh?.let { lim ->
             val room = right - digits.measureText(spdText) - W * 0.03f - W * 0.06f
             val d = minOf(H * 0.095f, room)
             if (d > H * 0.045f) drawLimitSign(c, W * 0.06f + d / 2f, baseY - digits.textSize * 0.36f, d, lim)
@@ -981,7 +981,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = ph * 0.78f
         val spdText = logic.speedKmh?.let { f0(it) } ?: "--"
         // posted speed limit: a sign on the left of the panel, below the fan icon, when known
-        val lim = dash.speedLimit?.limitKmh
+        val lim = dash.limitKmh
         val signD = ph * 0.62f
         val spdRoom = (sx1 - sx0) - W * 0.05f - (if (lim != null) signD + W * 0.02f else 0f)
         val spdW = digits.measureText("888")
@@ -1318,7 +1318,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             "link    ${if (alive) "OK" else "NO LINK"}  ${"%.1f".format(Locale.US, s.framesPerSec)} fps" to (if (alive) green else red),
             "        ok=${s.framesOk} crc=${s.crcErrors} drops=${s.seqDrops}" to text,
             "ble     ${ble?.state ?: "-"} ${ble?.deviceName ?: ""}" to text,
-            "limit   ${dash.speedLimit?.status ?: "-"}" to text,
+            "limit   ${if (dash.showSpeedLimit) dash.speedLimit?.status ?: "-" else "off"}" to text,
             "ridelog ${dash.rideLog?.let { if (it.recording) "REC ${it.fileName}" else "idle ${it.fileName}" } ?: "-"}" to
                 (if (dash.rideLog?.recording == true) green else text),
             "        mtu=${ble?.mtu} rssi=${ble?.rssi} reconn=${ble?.reconnects}" to text,
@@ -1359,7 +1359,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         for ((line, col) in lines) {
             mono.color = col
             c.drawText(line, W * 0.05f, y, mono)
-            y += mono.textSize * 1.42f
+            // blank lines are a small gap, so the text ends above the button rows
+            y += mono.textSize * (if (line.isEmpty()) 0.28f else 1.42f)
         }
         val by = H * 0.875f
         val bh = H * 0.055f
@@ -1407,6 +1408,13 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("SD CARD TO PHONE", ux + bw / 2f, ly - H * 0.010f, labels)
+        // speed limit sign beside the speed (main page and strip) on or off
+        button(c, x0, ly, x0 + bw, ly + bh, if (dash.showSpeedLimit) "LIMIT ON" else "LIMIT OFF",
+            selected = dash.showSpeedLimit) { dash.toggleSpeedLimit() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("SPEED SIGN", x0 + bw / 2f, ly - H * 0.010f, labels)
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }

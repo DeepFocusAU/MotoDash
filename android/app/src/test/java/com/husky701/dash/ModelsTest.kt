@@ -152,6 +152,7 @@ class ModelsTest {
         var lowPowerApplied: Boolean? = null
         override fun applyLowPower(on: Boolean) { lowPowerApplied = on }
         override var showThrottle = true
+        override var showSpeedLimit = true
         override var mapAppName = "MOTONAV"
         var split: Dash.MapApp? = null
         override fun openSplit(app: Dash.MapApp): String? { split = app; return null }

@@ -55,6 +55,7 @@ Warnings show on the strip too. The rest of the screen is the map app, and it ta
 - Samsung pop-up windows aren't used: they always start below the status bar, which left a dark band at the top, and they stay above full-screen apps, which broke swapping back to MotoNav. `Dash.MapApp.popup` keeps that path for an app that needs it.
 - The strip stays pinned to the bottom edge, even when the navigation bar is swiped in.
 - Typing in the map app works: tap the map or its search box and the strip hands it the keyboard (the navigation bar shows while it has it, and the keyboard covers the strip). Touch the strip to take it back and hide the bars again.
+- **Full-screen MotoNav:** MotoNav shows a small **DASH** tab at the bottom edge of the map. Tap it to hide the strip and give MotoNav the whole screen; tap it again (chevron up) to bring the strip back. Opening the map from the dash, or swiping up to the full dash, always brings the strip back. (MotoNav asks with the broadcast `com.husky701.dash.action.STRIP_VISIBLE`; the dash answers with its usual strip broadcast plus a hidden flag.)
 - The map app keeps running behind the dash, so a MotoNav track keeps recording. To close it, use Android's recent-apps button.
 - A foreground service keeps Bluetooth and GPS running while the map is in front.
 - The first time, Android asks for the **Appear on top** permission. `provision.ps1` grants it in appliance mode, where the map apps are also allowed in lock task.

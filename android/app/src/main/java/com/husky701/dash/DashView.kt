@@ -151,7 +151,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                     // swipe down on the strip: hide it for a while, so the map app's own bottom
                     // controls (e.g. Google Maps' End navigation) can be reached
                     if (compact && dy < 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.closeSplit() }
-                    else if (compact && dy > 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); SplitScreen.hideStripFor(context, DashConfig.STRIP_HIDE_MS) }
+                    else if (compact && dy > 0) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); // MotoNav has a DASH button to bring the strip back, so it stays hidden until that's
+                        // pressed (Damien, 2026-12-13). Google Maps has none: there it comes back by itself.
+                        SplitScreen.hideStripFor(context, if (dash.mapApp == Dash.MapApp.MOTONAV) 0L else DashConfig.STRIP_HIDE_MS) }
                     else if (!compact && dy > 0 && !dash.overlayOpen) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); dash.openSplit() }
                 } else if (kotlin.math.abs(dx) < slop && kotlin.math.abs(dy) < slop) {
                     // last drawn = on top
@@ -826,7 +828,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
         // instruction: smaller, to the right, wrapped over up to two lines, centred in the row
         labels.textAlign = Paint.Align.LEFT
-        labels.textSize = H * 0.020f
+        labels.textSize = H * 0.030f      // 50% bigger than 0.020 (Damien, 2026-12-13)
         labels.color = col
         val room = W * 0.95f - x
         val lines = wrap(if (st.arrived) "Arrived" else st.instruction, room, 2)

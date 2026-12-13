@@ -165,6 +165,7 @@ object SplitScreen {
         val app = ctx.applicationContext
         setStripVisible(app, false)
         showAgain?.let { stripHandler.removeCallbacks(it) }
+        if (ms <= 0) { showAgain = null; return }  // stays hidden until the map app asks for it back
         showAgain = Runnable { showAgain = null; setStripVisible(app, true) }.also { stripHandler.postDelayed(it, ms) }
     }
 

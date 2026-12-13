@@ -3,6 +3,12 @@
 #include <NimBLEDevice.h>
 #include <esp_coexist.h>
 
+// Text values always go in as bytes + length. NimBLE's template setValue() sends a char pointer's
+// own 4 address bytes ("( ??" on the phone), and a string literal with its trailing NUL.
+static void setText(NimBLECharacteristic *ch, const char *text) {
+    if (ch) ch->setValue((const uint8_t *)text, strlen(text));
+}
+
 static NimBLEServer         *server  = nullptr;
 static NimBLECharacteristic *frameCh = nullptr;
 static NimBLECharacteristic *tapsCh  = nullptr;
@@ -50,7 +56,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic *ch) override {
         const std::string v = ch->getValue();
         // never leave the written bytes (the Wi-Fi password) readable, whatever they were
-        ch->setValue("received");
+        setText(ch, "received");
         Serial.printf("# update: message from phone, %u bytes\n", (unsigned)v.size());
         bool ok = !v.empty();
         std::string ssid, pass;
@@ -67,7 +73,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
             ok = false;
         }
         if (!ok) {
-            ch->setValue("failed: bad update message");
+            setText(ch, "failed: bad update message");
             ch->notify();
             return;
         }
@@ -98,7 +104,7 @@ bool BleLink::takeOtaCommand(uint8_t &cmd, String &ssid, String &pass) {
 
 void BleLink::setOtaStatus(const String &status) {
     if (!otaCh) return;
-    otaCh->setValue(status.c_str());
+    setText(otaCh, status.c_str());
     if (connected()) otaCh->notify();
 }
 
@@ -124,7 +130,7 @@ void BleLink::begin() {
     // prompt. The Wi-Fi details cross BLE unencrypted for that one write; uploads still need OTA_PASSWORD.
     otaCh = svc->createCharacteristic(BLE_OTA_UUID,
         NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::WRITE);
-    otaCh->setValue("off, fw " FW_VERSION);
+    setText(otaCh, "off, fw " FW_VERSION);
     otaCh->setCallbacks(new OtaCallbacks());
     svc->start();
 

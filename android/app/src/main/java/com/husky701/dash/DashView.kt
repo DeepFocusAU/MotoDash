@@ -439,25 +439,34 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         fill.shader = null
     }
 
-    /** Red at empty, amber where the low-range warnings start, green above. */
+    /**
+     * Red, amber, green in thirds of the tank, fading smoothly into each other:
+     * each colour is pure in the middle of its third, so the blends are
+     * half-and-half right on the 1/3 and 2/3 boundaries.
+     */
     private fun fuelBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float) {
         val f = dash.fuel
-        // where the range warnings fall on the tank, from the current km per litre
-        val fullKm = if (f.litres > 0.5f && f.rangeKm > 1f) f.rangeKm / f.litres * f.capacity else 0f
-        val redF = DashConfig.FUEL_RED_FRACTION
-        val ambF = if (fullKm > 0f) (DashConfig.FUEL_LOW_AMBER_KM / fullKm).coerceIn(redF + 0.05f, 0.6f) else 0.25f
         drawFineBar(c, left, right, y, bh, f.litres / f.capacity,
-            intArrayOf(red, red, amber, amber, green, green),
-            floatArrayOf(0f, redF * 0.8f, redF * 1.15f, ambF * 0.9f, ambF * 1.15f, 1f))
+            intArrayOf(red, red, amber, green, green),
+            floatArrayOf(0f, 1f / 6f, 0.5f, 5f / 6f, 1f))
     }
 
-    /** 40 to 120 °C: blue while cold, amber when warm, red when hot. */
+    /**
+     * 40 to 142 °C, fading blue while cold, amber when warm and while the fan cycles,
+     * up to the fan's ceiling at 2/3 of the bar; red for the last third, where
+     * the fan isn't coping.
+     */
     private fun coolantBar(c: Canvas, left: Float, right: Float, y: Float, bh: Float, coolC: Float?) {
-        fun at(cDeg: Float) = ((cDeg - 40f) / 80f).coerceIn(0f, 1f)
+        val lo = DashConfig.COOLANT_SCALE_MIN_C
+        val span = DashConfig.COOLANT_SCALE_MAX_C - lo
+        fun at(cDeg: Float) = ((cDeg - lo) / span).coerceIn(0f, 1f)
+        val redAt = DashConfig.COOLANT_RED_FRACTION
+        // amber fades into red across the 2/3 mark: half-and-half at COOLANT_RED_C,
+        // pure red a little beyond it
         drawFineBar(c, left, right, y, bh, coolC?.let { at(it) },
             intArrayOf(blue, blue, amber, amber, red, red),
             floatArrayOf(0f, at(DashConfig.COOLANT_COLD_C) * 0.85f, at(DashConfig.COOLANT_COLD_C + 15f),
-                at(DashConfig.COOLANT_HOT_C - 5f), at(DashConfig.COOLANT_WARN_C), 1f))
+                redAt - 0.05f, redAt + 0.05f, 1f))
     }
 
     private fun f0(v: Float) = String.format(Locale.US, "%.0f", v)
@@ -547,7 +556,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = h * 0.050f
         for (k in 0..segs) {
             val y = rpmToY(k * 1000f)
-            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM + 500) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), x0 + widthAt(y) + w * 0.025f, y + digits.textSize * 0.35f, digits)
         }
         labels.textAlign = Paint.Align.LEFT
@@ -821,7 +830,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         digits.textSize = H * 0.075f
         for (k in 1..DashConfig.RPM_MAX / 1000) {
             val x = left + (right - left) * k * 1000f / DashConfig.RPM_MAX
-            digits.color = if (k * 1000 > DashConfig.SHIFT_RPM) red else label
+            digits.color = if (k * 1000 >= DashConfig.SHIFT_RPM) red else label
             c.drawText(k.toString(), min(x, right - digits.textSize * 0.3f), barBottom + H * 0.085f, digits)
         }
         stroke.color = red
@@ -1215,6 +1224,12 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
                 dash.nodeUpdating -> amber
                 else -> text
             },
+            "canlogs ${dash.logsStatus ?: "-"}" to when {
+                dash.logsStatus?.startsWith("done") == true -> green
+                dash.logsStatus?.startsWith("failed") == true -> red
+                dash.logsActive -> amber
+                else -> text
+            },
             "mode    ${dash.appliance}" to text,
             "saving  ${if (dash.source == Dash.Source.LIVE) "on" else "off (SIM)"}" to text,
             "" to text,
@@ -1262,6 +1277,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("MAIN PAGE", x0 + bw / 2f, ty - H * 0.010f, labels)
+        // close the dash and give the phone back as normal Android (tap twice, stopped)
+        val ex = x0 + bw + gap
+        button(c, ex, ty, ex + bw, ty + bh, if (dash.exitArmed) "TAP AGAIN" else "EXIT DASH",
+            primary = dash.exitArmed) { dash.exitPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("TO ANDROID", ex + bw / 2f, ty - H * 0.010f, labels)
         // CAN node over-the-air update: tap = start / stop, hold = Wi-Fi details
         val ux = x0 + 2 * (bw + gap)
         button(c, ux, ty, ux + bw, ty + bh, if (dash.nodeUpdating) "STOP UPDATE" else "NODE UPDATE",
@@ -1270,10 +1293,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("HOLD: WI-FI", ux + bw / 2f, ty - H * 0.010f, labels)
-        // close the dash app (tap twice)
-        val ex = x0 + bw + gap
-        button(c, ex, ty, ex + bw, ty + bh, if (dash.exitArmed) "TAP AGAIN" else "EXIT APP",
-            primary = dash.exitArmed) { dash.exitPress() }
+        // copy the CAN node's SD logs to the phone over Wi-Fi (same Wi-Fi as NODE UPDATE)
+        val ly = ty - bh - H * 0.040f
+        button(c, ux, ly, ux + bw, ly + bh, if (dash.logsActive) "GETTING LOGS" else "CAN LOGS",
+            primary = dash.logsActive) { dash.logsPress() }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("SD CARD TO PHONE", ux + bw / 2f, ly - H * 0.010f, labels)
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }

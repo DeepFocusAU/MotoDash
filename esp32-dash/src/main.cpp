@@ -60,9 +60,12 @@ static BatteryView   battView;
 static NavModel      nav;
 
 // ---- warning banners (one at a time, highest priority wins) ----
-enum AlertId { AL_TYRE_F, AL_TYRE_R, AL_BATT, AL_KEYON, AL_COUNT };
+enum AlertId { AL_HOT, AL_TYRE_F, AL_TYRE_R, AL_BATT, AL_KEYON, AL_COUNT };
 static uint32_t alertSnoozeUntil[AL_COUNT] = {0};
 static uint32_t alertShownSince[AL_COUNT] = {0};
+static bool fanOn = false;   // radiator fan (CAN flag or inferred, see FAN_FROM_CAN)
+static uint8_t coolAlarm = 0;            // 0 ok, 1 amber, 2 red
+static uint32_t coolHotSince = 0, coolWarnSince = 0;
 static int      alertCurrent = -1;
 static uint32_t battAlertUntil = 0;
 static uint32_t keyOnSinceMs = 0;
@@ -321,7 +324,31 @@ void loop() {
         if (!manualBright) ui.setBrightness(night ? NIGHT_LEVEL : BRIGHTNESS[brightnessIdx]);
     }
 
-    // 5. pick the warning banner to show (tyres > battery bad > key on > battery weak)
+    // radiator fan: from the CAN node's flag, or inferred from coolant temp
+    // with hysteresis (on at FAN_ON_C, off below FAN_OFF_C)
+    {
+        const bool cOk = telemetry.alive() && d.coolant_dC != TELEM_COOLANT_UNKNOWN;
+        const float c = d.coolant_dC / 10.0f;
+        if (FAN_FROM_CAN)            fanOn = telemetry.alive() && (d.flags & TELEM_FLAG_FAN);
+        else if (!cOk || d.rpm == 0) fanOn = false;
+        else if (c >= FAN_ON_C)      fanOn = true;
+        else if (c < FAN_OFF_C)      fanOn = false;
+
+        // over-temp: only while the engine runs (the fan is working) and only
+        // once the temperature has stayed up long enough that the fan clearly
+        // isn't bringing it back
+        const bool running = cOk && d.rpm > 300;
+        const bool hot  = running && c >= COOLANT_HOT_C;
+        const bool warn = running && c >= COOLANT_WARN_C;
+        if (!hot)  coolHotSince = 0;  else if (!coolHotSince)  coolHotSince = now ? now : 1;
+        if (!warn) coolWarnSince = 0; else if (!coolWarnSince) coolWarnSince = now ? now : 1;
+        if (coolWarnSince && now - coolWarnSince >= COOLANT_WARN_HOLD_S * 1000UL)    coolAlarm = 2;
+        else if (coolHotSince && now - coolHotSince >= COOLANT_HOT_HOLD_S * 1000UL)  coolAlarm = 1;
+        else if (!hot || c < COOLANT_HOT_C - 2.0f)                                   coolAlarm = 0;
+        else if (coolAlarm == 2 && !warn)                                            coolAlarm = 1;
+    }
+
+    // 5. pick the warning banner to show (engine hot > tyres > battery bad > key on > battery weak)
     const TyreView tyres = tpms.view();
     char a1[32] = "", a2[64] = "";
     uint8_t aLevel = 1;
@@ -343,6 +370,8 @@ void loop() {
     };
     {
         char t2[64];
+        snprintf(t2, sizeof(t2), "%.0f C, fan not coping - stop, engine off", d.coolant_dC / 10.0f);
+        offer(AL_HOT, coolAlarm >= 2, 2, "ENGINE HOT", t2, false);
         const bool fLow = tyres.front.valid && tyres.front.ageS <= TPMS_STALE_S && tyres.front.bar < TPMS_FRONT_LOW_BAR;
         const bool rLow = tyres.rear.valid && tyres.rear.ageS <= TPMS_STALE_S && tyres.rear.bar < TPMS_REAR_LOW_BAR;
         snprintf(t2, sizeof(t2), "%.0f psi (%.2f bar) - check for a puncture", tyres.front.bar * 14.5038f, tyres.front.bar);
@@ -373,6 +402,8 @@ void loop() {
         v.gear       = d.gear;
         v.coolantOk  = d.coolant_dC != TELEM_COOLANT_UNKNOWN;
         v.coolantC   = d.coolant_dC / 10.0f;
+        v.fanOn      = fanOn;
+        v.coolAlarm  = coolAlarm;
         v.vbatOk     = vbatOk;
         v.vbat       = vbatFiltered;
         v.vbatRawMv  = d.vbat_mV;

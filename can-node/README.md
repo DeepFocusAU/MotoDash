@@ -141,9 +141,19 @@ ms,id,len,data
 
 - **Key-off:** cuts power without warning, so the last 2 s of a log can be lost. Earlier data is safe.
 - **Slow card:** log lines are dropped and counted, and the dash link isn't affected.
-- **LED:** a missing or unreadable card, or a write failure such as a full or removed card, turns it amber, so you can tell with no laptop. The card check takes up to about 3 s after power-on. Press `s` to see the SD state.
+- **Full card:** the oldest logs are deleted to keep at least 128 MB (or 5 % of the card) free, checked before each new file and every 30 s. No warning, logging just carries on; the status line counts `old-deleted`. Copy off any log you want to keep.
+- **LED:** a missing or unreadable card, or a card that can't be written (removed or faulty; a full card is handled by deleting old logs), turns it amber, so you can tell with no laptop. The card check takes up to about 3 s after power-on. Press `s` to see the SD state.
 - **Removing the card:** turn the key off first. Refit it before the next key-on, as the card is only checked at startup.
 - **Flashing:** the SD slot shares GPIO2 with the boot pins. If an upload fails to connect, take the card out and try again.
+
+### Copying the logs off without removing the card (firmware 1.3+)
+
+In update mode (see [Over-the-air updates](#over-the-air-updates)) the node also serves its SD logs over Wi-Fi. On the phone, tap **CAN LOGS** on the Diagnostics page with the engine off: the node joins the saved Wi-Fi, the phone downloads every log it doesn't already have, and the node's Wi-Fi goes off again. The phone keeps them in `Android/data/com.husky701.dash/files/canlogs/`, next to the ride logs.
+
+- `GET /logs?k=KEY` lists the logs (`LOG00023.CSV,1234567` per line), and `GET /log?k=KEY&f=LOG00023.CSV` sends one. KEY is a random code made each time update mode joins Wi-Fi and sent to the phone over Bluetooth (status `ready 192.168.43.57 key 1a2b3c4d`), so nobody else on that Wi-Fi can read the logs. From a laptop on the same Wi-Fi, a browser works too, using the IP and key shown on the phone.
+- The file being written now (this key-on) isn't listed. Turn the key off and on again to close it.
+- Expect about 60 MB per half hour of riding. The phone asks for the packed form (`&z=1`, firmware 1.7+): CAN lines go as ~12-byte records and the phone rebuilds the identical CSV, checking its size, so only about 40 % crosses Wi-Fi. While a file is being sent the node's loop waits, as during an OTA upload, so the dash shows NO LINK. Downloads keep update mode from timing out.
+- SD logging pauses while Wi-Fi mode is on (the engine is off), so the card is only used by the download. It resumes in a new file when Wi-Fi mode ends.
 
 ## GPS (GY-GPS6MV2)
 

@@ -18,6 +18,8 @@ struct DashView {
     uint8_t  gear       = TELEM_GEAR_UNKNOWN;
     bool     coolantOk  = false;
     float    coolantC   = 0;
+    bool     fanOn      = false; // radiator fan running (CAN flag or inferred)
+    uint8_t  coolAlarm  = 0;     // 0 ok, 1 amber (fan not keeping up), 2 red (overheating)
     bool     vbatOk     = false;
     float    vbat       = 0;     // smoothed
     uint16_t vbatRawMv  = 0;     // as received
@@ -100,5 +102,6 @@ private:
     void drawBattery(int x, int y, int w, int h, const DashView &v);
     void drawCoolantIcon(int cx, int cy, uint16_t colour, uint16_t bg);
     void drawBatteryIcon(int cx, int cy, uint16_t colour);
+    void drawFanIcon(int cx, int cy, int r, uint16_t colour);
     void diagRow(int x, int y, const char *label, const char *value, uint16_t colour);
 };

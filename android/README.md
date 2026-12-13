@@ -17,7 +17,7 @@ Everything else is a touch button on the page. There are no tap sequences on the
 | Trip | Today and Since refuel: distance, fuel, L/100, riding time, average and maximum speed | – |
 | Tyres | Front and rear pressure, temperature, reading age, sensor battery (FOBO Bike 2, TPMSII, ITPMS, SYTPMS caps) | **PAIR SENSORS**: tap a sensor in the list, then SET FRONT / SET REAR, SKIP or CANCEL |
 | Map | [MotoNav](https://github.com/DeepFocusAU/motonav), full screen on its own, with all its features (topo maps, offline routing, turn-by-turn, tracks). The dash has no map, waypoints or compass of its own any more | – |
-| Diagnostics | Link, Bluetooth, GPS sources, battery cranking history, tyre sensors heard | **LIVE \| SIM** data source (the lit half is in use, tap the other to switch; every page header shows an orange SIM tag in SIM). The CAN node follows over Bluetooth: in SIM it sends its made-up test data to the ESP32 dash too, and the "node sending" line shows what it's sending (amber if it doesn't match), **THROTTLE ON / OFF** (shows or hides the throttle bar on the main page, kept across restarts), **NODE UPDATE** (tap: starts the CAN node's Wi-Fi update mode, engine off; hold: the Wi-Fi name and password it joins, home Wi-Fi or the phone hotspot; the "update" line shows the status, see [can-node](../can-node/README.md#over-the-air-updates)), **BRIGHT** level (1/3, 2/3, 3/3, L/P: see [L/Power](#lpower-low-power-mode)), **EXIT APP** (tap twice: closes the dash; in appliance mode it unpins it like maintenance), **SETTINGS** (tap twice: maintenance) |
+| Diagnostics | Link, Bluetooth, GPS sources, battery cranking history, tyre sensors heard | **LIVE \| SIM** data source (the lit half is in use, tap the other to switch; every page header shows an orange SIM tag in SIM). The CAN node follows over Bluetooth: in SIM it sends its made-up test data to the ESP32 dash too, and the "node sending" line shows what it's sending (amber if it doesn't match), **THROTTLE ON / OFF** (shows or hides the throttle bar on the main page, kept across restarts), **NODE UPDATE** (tap: starts the CAN node's Wi-Fi update mode, engine off; hold: the Wi-Fi name and password it joins, home Wi-Fi or the phone hotspot; the "update" line shows the status, see [can-node](../can-node/README.md#over-the-air-updates)), **BRIGHT** level (1/3, 2/3, 3/3, L/P: see [L/Power](#lpower-low-power-mode)), **CAN LOGS** (engine off: the node joins the same Wi-Fi as NODE UPDATE, the phone copies every SD card log it doesn't have yet to `files/canlogs/`, then the node's Wi-Fi goes off again; the "canlogs" line shows progress; node firmware 1.3+, see [can-node](../can-node/README.md#copying-the-logs-off-without-removing-the-card-firmware-13)), **EXIT DASH** (tap twice, stopped: closes the dash and puts the phone back to normal Android), **SETTINGS** (tap twice: maintenance) |
 
 **No link / no CAN data:**
 - **NO LINK** shows on Main when no frames come from the node.
@@ -27,15 +27,18 @@ Everything else is a touch button on the page. There are no tap sequences on the
 
 **Warnings:** tap a warning banner to dismiss it for 5 minutes. The warnings are the same as the ESP32 dash: tyre low, battery bad or weak after a start, and key on with the engine off.
 
-**Key on, engine off:** after 3 minutes with CAN data, 0 rpm and the bike stopped, the warning shows. It plays **two short beeps** at once, then again every 30 s while it stays up (`KEYON_BEEP_REPEAT_MS`). The beeps use the alarm stream, so they play with the phone on silent. With no CAN data there's no warning, because 0 rpm then only means "no data".
+**Key on, engine off:** after 3 minutes with CAN data, 0 rpm and the bike stopped, the warning shows. It plays a loud **beep pattern** at once (6 beeps over 2.7 s at about 2.8 kHz, `KEYON_BEEP_*`), then again every 30 s while it stays up (`KEYON_BEEP_REPEAT_MS`). Dismissing it snoozes it for 5 minutes, then it comes back, so it keeps going until the key is turned off or the engine is started. The beeps use the alarm stream at full volume, so they play with the phone on silent. With no CAN data there's no warning, because 0 rpm then only means "no data".
 
 The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action, 3 = brightness, 4 = Main's map view.
 
 ## Split screen (map app + tacho strip)
 
 **Swipe down** on any page (or go to the Map page) to open **[MotoNav](https://github.com/DeepFocusAU/motonav)** (default) or **Google Maps** full screen, with a minimalist tacho strip over the bottom 20% of the screen (`SPLIT_STRIP_FRACTION` in `DashConfig.kt`). The strip has the same content as the ESP32 dash's main screen, in this app's styling:
-- horizontal tacho (blue to 6500, amber, red from 7500) with the rpm above it
+- horizontal tacho (blue to 5000, amber, red from 8000) with the rpm above it
 - gear, with shift-up and shift-down arrows (shift lights flash 5 times a second, `SHIFT_FLASH_MS`)
+
+**Rev ranges** (from the 2023 701 Enduro owner's manual, 7.16): blue to 5000 rpm, amber 5000-8000 (the strong part of the power band, peak torque at 6500), red from 8000, Husqvarna's recommended shift speed. The shift-up light flashes at 8000 rpm, or at 6500 rpm while the coolant is under 35 °C, like the bike's own tacho (`RPM_AMBER`, `SHIFT_RPM`, `SHIFT_RPM_COLD`, `SHIFT_COLD_BELOW_C`).
+
 - coolant and battery volts taking turns (15 s each) above the clock; both show if either is bad
 - road speed
 
@@ -85,6 +88,7 @@ The phone is set up as an Android **dedicated device**. This app is made device 
 - The dash is pinned. There is no status bar, notification shade, home, back or recents button, and no lock screen.
 - Bluetooth permissions are granted automatically, so there are no pop-ups.
 - The screen stays on while powered. Two minutes after bike power goes off, the screen turns off. It comes back on when power returns.
+- The CAN node's Bluetooth works as a second ignition signal: when its frames start arriving (key on), the screen wakes straight into the dash, with no lock screen. If the phone isn't charging from the bike, the screen stays on while the node is sending and turns off two minutes after it stops (`NODE_LINK_GAP_MS`).
 - System updates can only install between 02:00 and 04:00.
 - Samsung extras (Bixby, Game Launcher, Facebook and so on) are disabled.
 
@@ -96,6 +100,8 @@ powershell -ExecutionPolicy Bypass -File tools\provision.ps1
 ```
 
 **Maintenance:** on the Diagnostics page, tap **SETTINGS**, then tap it again within 5 s. The dash unpins and opens Settings, and it locks again at the next restart.
+
+**Exit to normal Android:** on the Diagnostics page, tap **EXIT DASH**, then tap it again within 5 s (only with the bike stopped). The dash closes and the phone goes back to Samsung's home screen, with the status bar, lock screen and normal screen timeout. It stays that way after a restart. To go back to the dash, open **Husky701 Dash** from the app drawer: it locks the phone into appliance mode again. The first time Home is pressed afterwards, Android may ask which home app to use: pick One UI Home, Always. Apps disabled by `provision.ps1` (camera, gallery, Chrome and so on) stay disabled; `-Release` re-enables them.
 
 **Undo everything:** `tools\provision.ps1 -Release`.
 

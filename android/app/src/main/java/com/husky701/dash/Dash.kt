@@ -20,6 +20,11 @@ class Dash(
     interface Platform {
         fun setBrightness(level: Float)
         fun exitForMaintenance()
+        /** Downloads the node's SD logs from [ip] (see NodeLogs) on a background thread. [progress] is
+         *  called on the main thread with status texts; finished = true with the last one. */
+        fun fetchNodeLogs(ip: String, key: String, progress: (text: String, finished: Boolean) -> Unit) {
+            progress("failed: not supported here", true)
+        }
         val applianceText: String
         var sourceName: String
         var brightnessIndex: Int
@@ -40,7 +45,7 @@ class Dash(
         fun openMapPage(): String?
         /** Closes the dash app (in appliance mode: unpins it, like maintenance). */
         fun exitApp()
-        /** Two short beeps (key on, engine off). */
+        /** Key on, engine off warning sound (a loud beep pattern, see DashConfig.KEYON_BEEP_*). */
         fun beep()
         /** The Wi-Fi network (home Wi-Fi or the phone hotspot) sent to the CAN node for updates, kept across restarts. */
         var wifiSsid: String
@@ -175,8 +180,9 @@ class Dash(
         updateLowPower()
         updateBrightness()
         pickAlert(t, nowMs)
+        serviceLogs()
 
-        // key on, engine off: two beeps when the warning shows, again every 30 s while it stays up
+        // key on, engine off: the beep pattern when the warning shows, again every 30 s while it stays up
         if (alert?.id == AL_KEYON) {
             if (nowMs >= nextBeepMs) {
                 platform.beep()
@@ -257,8 +263,9 @@ class Dash(
     val maintenanceArmed get() = clock() < maintArmUntil
 
     private var exitArmUntil = 0L
-    /** Diagnostics EXIT APP: twice within 5 s closes the dash. */
+    /** Diagnostics EXIT APP: twice within 5 s, stopped, closes the dash and puts the phone back to normal Android. */
     fun exitPress() {
+        if (speedKmh > 5f) { exitArmUntil = 0; showToast("STOP THE BIKE FIRST"); return }
         val nowMs = clock()
         if (nowMs < exitArmUntil) { exitArmUntil = 0; platform.exitApp() }
         else { exitArmUntil = nowMs + 5000; showToast("TAP AGAIN TO CLOSE THE DASH") }
@@ -353,6 +360,75 @@ class Dash(
                 if (problem != null) { showToast(problem); return }
                 b.startNodeOta(platform.wifiSsid, platform.wifiPass)
                 showToast("NODE JOINING WI-FI")
+            }
+        }
+    }
+
+    // ---- CAN LOGS: copy the node's SD card logs to the phone over Wi-Fi ----
+    /** Progress or result of the last CAN LOGS, for Diagnostics (null if never used). */
+    var logsStatus: String? = null
+        private set
+    private var logsWaiting = false          // node joining Wi-Fi, download starts once it's ready
+    private var logsSinceMs = 0L
+    var logsBusy = false                     // downloading
+        private set
+    val logsActive get() = logsWaiting || logsBusy
+
+    /** CAN LOGS: start the node's Wi-Fi (as for NODE UPDATE), download the new logs, Wi-Fi off again. */
+    fun logsPress() {
+        val b = ble ?: return showToast("NO BLUETOOTH")
+        when {
+            logsActive -> showToast("CAN LOGS ALREADY RUNNING")
+            b.state != BleTelemetry.State.CONNECTED -> showToast("NODE NOT CONNECTED")
+            b.otaStatus == null -> showToast("NODE FIRMWARE HAS NO WI-FI MODE")
+            source == Source.LIVE && parser.latest.rpm > 0 -> showToast("STOP THE ENGINE FIRST")
+            platform.wifiSsid.isEmpty() -> editWifi { logsPress() }
+            else -> {
+                if (!nodeUpdating) {
+                    val problem = NodeOta.problem(platform.wifiSsid, platform.wifiPass)
+                    if (problem != null) { showToast(problem); return }
+                    b.startNodeOta(platform.wifiSsid, platform.wifiPass)
+                }
+                logsWaiting = true
+                logsSinceMs = clock()
+                logsStatus = "node joining Wi-Fi"
+                showToast("GETTING CAN LOGS")
+            }
+        }
+    }
+
+    /** Each tick: once the node is on Wi-Fi, start the download. */
+    private fun serviceLogs() {
+        if (!logsWaiting) return
+        val status = ble?.otaStatus
+        val addr = NodeOta.logAddress(status)
+        when {
+            addr != null -> {
+                logsWaiting = false
+                logsBusy = true
+                logsStatus = "connecting to the node"
+                platform.fetchNodeLogs(addr.first, addr.second) { text, finished ->
+                    logsStatus = text
+                    if (finished) {
+                        logsBusy = false
+                        ble?.stopNodeOta()          // node Wi-Fi off again
+                        showToast(if (text.startsWith("done")) "CAN LOGS COPIED" else "CAN LOGS FAILED")
+                    }
+                }
+            }
+            status != null && status.startsWith("ready") -> {   // older node firmware: no log server
+                logsWaiting = false
+                logsStatus = "failed: update the node firmware to 1.3 for CAN logs"
+                ble?.stopNodeOta()
+            }
+            status == null || status.startsWith("failed") || status.startsWith("refused") -> {
+                logsWaiting = false
+                logsStatus = "failed: node Wi-Fi ${status ?: "not available"}"
+            }
+            clock() - logsSinceMs > 60_000 -> {               // joining takes up to 30 s on the node
+                logsWaiting = false
+                logsStatus = "failed: node didn't join Wi-Fi (${status})"
+                ble?.stopNodeOta()
             }
         }
     }

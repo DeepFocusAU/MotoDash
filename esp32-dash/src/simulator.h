@@ -42,6 +42,7 @@ private:
     float    rpm_ = 0;
     uint8_t  gear_ = 0;
     float    coolantC_ = 24.0f;
+    bool     fanOn_ = false;
     float    throttle_ = 0;      // 0..1
     float    vbat_ = 12.6f;      // sent as vbat_mV, as the CAN node's ADC will
     uint8_t  flags_ = 0;

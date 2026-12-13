@@ -73,7 +73,9 @@ class Dash(
      * view). The dash stays on the page it was on; Back in MotoNav comes back to it.
      */
     enum class Page(val title: String) {
-        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), MAP("MAP"), DIAG("DIAGNOSTICS")
+        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), DIAG("DIAGNOSTICS")
+        // No MAP page any more (Damien, 2026-12-13): the map is swipe down from MAIN, and hiding
+        // the strip gives it the full screen, so a separate page only duplicated that.
     }
 
     class Alert(val id: Int, val bad: Boolean, val line1: String, val line2: String)
@@ -208,11 +210,7 @@ class Dash(
         goTo(Page.entries[(page.ordinal + dir + n) % n])
     }
 
-    /** Changes page, except MAP: that opens MotoNav full screen and stays on this page. */
-    private fun goTo(p: Page) {
-        if (p != Page.MAP) { page = p; return }
-        platform.openMapPage()?.let { showToast(it) }
-    }
+    private fun goTo(p: Page) { page = p }
 
     fun dismissAlert() {
         val a = alert ?: return

@@ -239,7 +239,6 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             Dash.Page.FUEL -> drawFuel(c)
             Dash.Page.TRIP -> drawTrip(c)
             Dash.Page.TYRES -> drawTyres(c)
-            Dash.Page.MAP -> drawMain(c)          // never the current page: it opens MotoNav
             Dash.Page.DIAG -> drawDiag(c)
         }
         if (dash.page != Dash.Page.MAIN) drawPageDots(c)      // main page: the turn-by-turn row uses the bottom
@@ -259,7 +258,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
     /** Title (orange) top left, clock top right, orange rule underneath. Optional centre text. */
     private fun drawHeader(c: Canvas, title: String, centre: String? = null, centreCol: Int = text, phoneBattery: Boolean = false) {
-        val base = H * 0.058f
+        // Header text sits 2 mm higher than it used to (Damien, 2026-12-13); the orange rule stays put.
+        val base = H * 0.058f - 2f / 25.4f * resources.displayMetrics.ydpi
         labels.textAlign = Paint.Align.LEFT
         labels.textSize = H * 0.030f
         labels.color = orange
@@ -372,14 +372,35 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         }
         fill.color = label
         c.drawRect(x + bw, top + bh * 0.3f, x + bw + W * 0.008f, top + bh * 0.7f, fill)
+        // Charging: a lightning bolt in the battery, like iOS (instead of a + after the %)
+        if (phoneCharging) drawBolt(c, x + bw / 2f, top + bh / 2f, bh * 0.82f)
         // % (with a + while charging), the same font, size and baseline as the clock
         digits.textAlign = Paint.Align.LEFT
         digits.textSize = H * HEADER_DIGITS
         digits.color = if (pct in 0..15 && !phoneCharging) col else text
-        val s = if (pct < 0) "--%" else "$pct%${if (phoneCharging) "+" else ""}"
+        val s = if (pct < 0) "--%" else "$pct%"
         val tx = x + bw + W * 0.030f
         c.drawText(s, tx, base + H * HEADER_BASE_DROP, digits)
         return tx - x + digits.measureText(s)
+    }
+
+    /** A lightning bolt centred on [cx], [cy], [h] tall: white with a black edge so it reads on any fill. */
+    private fun drawBolt(c: Canvas, cx: Float, cy: Float, h: Float) {
+        val w = h * 0.62f
+        val p = android.graphics.Path().apply {
+            moveTo(cx + w * 0.10f, cy - h / 2f)
+            lineTo(cx - w * 0.42f, cy + h * 0.06f)
+            lineTo(cx - w * 0.02f, cy + h * 0.06f)
+            lineTo(cx - w * 0.12f, cy + h / 2f)
+            lineTo(cx + w * 0.42f, cy - h * 0.08f)
+            lineTo(cx + w * 0.02f, cy - h * 0.08f)
+            close()
+        }
+        stroke.color = Color.BLACK
+        stroke.strokeWidth = 3f
+        c.drawPath(p, stroke)
+        fill.color = Color.WHITE
+        c.drawPath(p, fill)
     }
 
     /** Main page: the throttle map (MAP 1 / MAP 2), under the throttle bar. */

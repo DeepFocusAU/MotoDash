@@ -496,11 +496,11 @@ update: off, fw 1.2     ◀────── reboots on the new firmware</code>
   <div class="media">
     <video src="assets/android-dash-sim.mp4" controls muted playsinline preload="metadata" aria-label="30 second recording of the Android dash running simulated data"></video>
     <div>
-      <p>Pages: Main, Fuel, Trip, Tyres, Map, Diagnostics (swipe to move, swipe down for a map app with a tacho strip).</p>
+      <p>Pages: Main, Fuel, Trip, Tyres, Diagnostics (swipe to move, swipe down for MotoNav or Google Maps above a tacho strip; swipe down on the strip to hide it).</p>
       <ul>
         <li>Vertical tacho with peak hold and shift lights; gear; coolant, fuel and battery bars; throttle (toggle on Diagnostics); GPS speed.</li>
         <li>Fuel model with learned factor, full and partial fill-ups (negative for fuel taken out), range warnings at 10 % and 5 %.</li>
-        <li>Map: MotoNav full screen above the tacho strip (offline topo, routing and turn-by-turn). The dash's own map, waypoints and compass were removed.</li>
+        <li>Map: MotoNav full screen above the tacho strip (offline topo, routing and turn-by-turn), with its next turn on the Main page. Hide the strip for a full-screen map; MotoNav's DASH button brings it back. The dash's own map, waypoints and compass were removed.</li>
         <li>BLE TPMS caps (FOBO Bike 2 and others), split screen with MotoNav or Google Maps, appliance (kiosk) mode.</li>
       </ul>
     </div>
@@ -556,7 +556,7 @@ update: off, fw 1.2     ◀────── reboots on the new firmware</code>
     <tr><td class="mono">sim</td><td>Built-in simulator, just the T-Display-S3 needed (default)</td></tr>
     <tr><td class="mono">live</td><td>Frames from the CAN node over RS-485</td></tr>
   </table></div>
-  <p>Pages: Main (tacho, gear, coolant, battery, speed), Fuel, Trip, Tyres, GPS, Night dimming, Clock and Diagnostics. Nothing is saved to flash while the source is SIM, so test rides can't touch real trip, fuel or waypoint records. The Android app carries over all of these pages except GPS: its Map page is MotoNav.</p>
+  <p>Pages: Main (tacho, gear, coolant, battery, speed), Fuel, Trip, Tyres, GPS, Night dimming, Clock and Diagnostics. Nothing is saved to flash while the source is SIM, so test rides can't touch real trip, fuel or waypoint records. The Android app carries over all of these pages except GPS: its map is MotoNav, in the swipe-down map view.</p>
 </section>
 
 <!-- ================================================================== -->

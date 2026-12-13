@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Husky701 Dash launcher icon: a tacho (rev counter) with blue, amber and red bands. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#2F7DF6" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M33.22,72 A24,24 0 0 1 53,36.02" />
+    <path android:strokeColor="#FFB300" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M55,36.02 A24,24 0 0 1 73.9,46.6" />
+    <path android:strokeColor="#E53935" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M75.4,49.2 A24,24 0 0 1 74.78,72" />
+    <path android:strokeColor="#FF6D00" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M54,60 L66.9,44.7" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,55.5 a4.5,4.5 0 1 1 -0.01,0 Z" />
+    <path android:strokeColor="#FF6D00" android:strokeWidth="2.4" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M43,80 L65,80" />
+</vector>

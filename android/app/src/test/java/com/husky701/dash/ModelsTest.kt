@@ -203,16 +203,13 @@ class ModelsTest {
         val p = FakePlatform().apply { mapAppName = "GOOGLE" }
         val d = makeDash(platform = p)
         val seen = mutableListOf<Dash.Page>()
-        repeat(4) { seen.add(d.page); d.onTaps(1) }
-        assertEquals(listOf("MAIN", "FUEL", "TRIP", "TYRES"), seen.map { it.name })
-        assertEquals(Dash.Page.TYRES, d.page)                  // MAP is MotoNav, not a page...
-        assertEquals(1, p.mapPages)                             // ...it opens full screen on its own
-        assertNull(p.split)                                     // no strip, and the map app choice is untouched
+        repeat(5) { seen.add(d.page); d.onTaps(1) }
+        assertEquals(listOf("MAIN", "FUEL", "TRIP", "TYRES", "DIAG"), seen.map { it.name })
+        assertEquals(Dash.Page.MAIN, d.page)                    // no MAP page: back round to MAIN
+        assertEquals(0, p.mapPages)                             // and nothing opens a map on its own
+        assertNull(p.split)
         assertEquals("GOOGLE", p.mapAppName)
-        d.swipe(1)                                              // swiping past it does the same
-        assertEquals(Dash.Page.TYRES, d.page)
-        assertEquals(2, p.mapPages)
-        d.swipe(-1); d.swipe(-1); d.swipe(-1); d.swipe(-1)
+        d.swipe(-1)
         assertEquals(Dash.Page.DIAG, d.page)                    // DIAG: one swipe back from MAIN
     }
 

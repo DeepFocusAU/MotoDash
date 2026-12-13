@@ -4,6 +4,9 @@ package com.husky701.dash
 import java.util.UUID
 
 object DashConfig {
+    /** Swipe down on the strip hides it this long, e.g. to reach Google Maps' End navigation. */
+    const val STRIP_HIDE_MS = 15_000L
+
     // ---- BLE link: must match BLE_* in the CAN node's include/config.h ----
     val BLE_SERVICE: UUID = UUID.fromString("7a1e0001-4b8f-4c1e-9a70-701d45a00001")
     val BLE_FRAME: UUID = UUID.fromString("7a1e0002-4b8f-4c1e-9a70-701d45a00001")

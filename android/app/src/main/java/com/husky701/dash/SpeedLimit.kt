@@ -12,7 +12,6 @@
 // wait after a failure) to stay well inside Overpass's fair-use limits.
 package com.husky701.dash
 
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -166,32 +165,36 @@ class SpeedLimit(
 
     // ------------------------------------------------------------------ parsing
 
+    @Suppress("UNCHECKED_CAST")
     private fun parse(body: String): List<Way> {
-        val els = JSONObject(body).getJSONArray("elements")
-        val out = ArrayList<Way>(els.length())
-        for (i in 0 until els.length()) {
-            val e = els.getJSONObject(i)
-            if (e.optString("type") != "way") continue
-            val g = e.optJSONArray("geometry") ?: continue
-            if (g.length() < 2) continue
-            val tags = e.optJSONObject("tags") ?: JSONObject()
-            val lat = DoubleArray(g.length()); val lon = DoubleArray(g.length())
-            for (j in 0 until g.length()) {
-                val p = g.getJSONObject(j); lat[j] = p.getDouble("lat"); lon[j] = p.getDouble("lon")
+        val root = MiniJson.parse(body) as? Map<String, Any?> ?: throw IllegalArgumentException("not a JSON object")
+        val els = root["elements"] as? List<Any?> ?: throw IllegalArgumentException("no elements")
+        val out = ArrayList<Way>(els.size)
+        for (el in els) {
+            val e = el as? Map<String, Any?> ?: continue
+            if (e["type"] != "way") continue
+            val g = e["geometry"] as? List<Any?> ?: continue
+            if (g.size < 2) continue
+            val tags = (e["tags"] as? Map<String, Any?>) ?: emptyMap()
+            fun tag(k: String) = tags[k] as? String ?: ""
+            val lat = DoubleArray(g.size); val lon = DoubleArray(g.size)
+            for ((j, pt) in g.withIndex()) {
+                val p = pt as? Map<String, Any?> ?: continue
+                lat[j] = (p["lat"] as? Double) ?: 0.0; lon[j] = (p["lon"] as? Double) ?: 0.0
             }
-            val oneway = when (tags.optString("oneway")) {
+            val oneway = when (tag("oneway")) {
                 "yes", "true", "1" -> 1
                 "-1", "reverse" -> -1
-                else -> if (tags.optString("junction") == "roundabout" ||
-                    tags.optString("highway").let { it == "motorway" || it == "motorway_link" }) 1 else 0
+                else -> if (tag("junction") == "roundabout" ||
+                    tag("highway").let { it == "motorway" || it == "motorway_link" }) 1 else 0
             }
             out += Way(
-                id = e.optLong("id"),
-                name = tags.optString("name").ifEmpty { tags.optString("ref") },
+                id = (e["id"] as? Double)?.toLong() ?: 0L,
+                name = tag("name").ifEmpty { tag("ref") },
                 oneway = oneway,
-                limit = parseMaxspeed(tags.optString("maxspeed")),
-                fwd = parseMaxspeed(tags.optString("maxspeed:forward")),
-                back = parseMaxspeed(tags.optString("maxspeed:backward")),
+                limit = parseMaxspeed(tag("maxspeed")),
+                fwd = parseMaxspeed(tag("maxspeed:forward")),
+                back = parseMaxspeed(tag("maxspeed:backward")),
                 lat = lat, lon = lon,
             )
         }

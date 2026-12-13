@@ -1,16 +1,15 @@
 @echo off
-rem Copies Claude's edited sources back, runs the unit tests, builds the
+rem Runs the unit tests, builds the
 rem debug APK and installs it over the existing app on the USB-connected phone.
-rem Output is also written to husky701-dash\_app_src\deploy.log.
+rem Output is also written to %USERPROFILE%\Android\build\deploy.log (outside the repo).
 setlocal
 set REPO=%~dp0..\..
-set LOG=%REPO%\_app_src\deploy.log
+set LOG=%USERPROFILE%\Android\build\deploy.log
 set JAVA_HOME=%USERPROFILE%\Android\jdk-17
 set ADB=%USERPROFILE%\Android\sdk\platform-tools\adb.exe
 set APK=%USERPROFILE%\Android\build\Husky701.Android\app\outputs\apk\debug\app-debug.apk
 
-echo [1/3] Copying edited sources back... > "%LOG%"
-robocopy "%REPO%\_app_src" "%REPO%\android\app\src\main\java\com\husky701\dash" *.kt /NJH /NJS /NDL >> "%LOG%"
+echo [1/3] Building from android\app\src > "%LOG%"
 
 echo [2/3] Tests + build (a minute or two)...
 echo [2/3] Tests + build >> "%LOG%"

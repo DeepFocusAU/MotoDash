@@ -100,6 +100,12 @@ class Dash(
     /** Records every real ride to a CSV on the phone (set by MainActivity; null in unit tests). */
     var rideLog: RideLog? = null
 
+    /** Posted speed limit of the road being ridden (OpenStreetMap); null in unit tests. */
+    var speedLimit: SpeedLimit? = null
+
+    /** Turn-by-turn from the route MotoNav is navigating; null in unit tests. */
+    var route: RouteGuide? = null
+
     var compact = false
     /** Split screen: 1 tap swaps coolant and battery out of turn. */
     var compactSwap = false
@@ -171,6 +177,8 @@ class Dash(
             }
         }
         tpms.update()
+        speedLimit?.update(gps)
+        route?.update(gps)
         rideLog?.update(live, canOk, t, gps, this)
 
         if (canOk && t.rpm == 0 && speedKmh < 1f) {

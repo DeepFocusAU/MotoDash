@@ -243,10 +243,18 @@ class MainActivity : Activity(), Dash.Platform {
         dash = Dash(parser, simulator, ble, gps, store, this)
         dash.rideLog = getExternalFilesDir(null)?.let { RideLog(java.io.File(it, "rides")) }
         tpmsScanner = TpmsScanner(this, dash.tpms)
+        dash.speedLimit = SpeedLimit({ android.os.SystemClock.elapsedRealtime() })
+        dash.route = RouteGuide { android.os.SystemClock.elapsedRealtime() }
         dash.askWifi = { ssid, pass, done -> askWifi(ssid, pass, done) }
         dash.askLitres = { title, value, signed, done -> askLitres(title, value, signed, done) }
         view = DashView(this, dash)
         setContentView(view)
+
+        // MotoNav's route for the turn-by-turn row; ask for it now in case one is already running
+        val navFilter = IntentFilter(NAV_ROUTE)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(navReceiver, navFilter, Context.RECEIVER_EXPORTED)
+        else registerReceiver(navReceiver, navFilter)
+        runCatching { sendBroadcast(Intent(NAV_REQUEST).setPackage(MOTONAV)) }
 
         registerReceiver(powerReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
@@ -289,6 +297,7 @@ class MainActivity : Activity(), Dash.Platform {
         tpmsScanner.stop()
         dash.rideLog?.stop()
         unregisterReceiver(powerReceiver)
+        runCatching { unregisterReceiver(navReceiver) }
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -346,6 +355,20 @@ class MainActivity : Activity(), Dash.Platform {
         }
     }
 
+    /** MotoNav's route (its DashNav): the line and manoeuvres, or none. */
+    private val navReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val g = dash.route ?: return
+            if (!intent.getBooleanExtra("$NAV_EXTRA.NAV_ACTIVE", false)) { g.clear(); return }
+            val lat = intent.getDoubleArrayExtra("$NAV_EXTRA.NAV_LAT") ?: return g.clear()
+            val lon = intent.getDoubleArrayExtra("$NAV_EXTRA.NAV_LON") ?: return g.clear()
+            g.setRoute(lat, lon,
+                intent.getStringArrayExtra("$NAV_EXTRA.NAV_TEXT") ?: emptyArray(),
+                intent.getIntArrayExtra("$NAV_EXTRA.NAV_TYPE") ?: IntArray(0),
+                intent.getIntArrayExtra("$NAV_EXTRA.NAV_INDEX") ?: IntArray(0))
+        }
+    }
+
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -399,7 +422,14 @@ class MainActivity : Activity(), Dash.Platform {
         }
     }
 
-    companion object { private const val REQ_PERMS = 1 }
+    companion object {
+        private const val REQ_PERMS = 1
+        // MotoNav's turn-by-turn route (its DashNav)
+        private const val MOTONAV = "au.motonav.app"
+        private const val NAV_ROUTE = "au.motonav.app.action.NAV_ROUTE"
+        private const val NAV_REQUEST = "au.motonav.app.action.NAV_ROUTE_REQUEST"
+        private const val NAV_EXTRA = "au.motonav.app.extra"
+    }
 
     /** Fill-up litres, typed exactly (for calibration). Over the split-screen overlay when that's showing. */
     private fun askLitres(title: String, value: Float, signed: Boolean, done: (Float?) -> Unit) {

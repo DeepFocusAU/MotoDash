@@ -75,6 +75,7 @@ class RideLog(
             sb.append(',').append(d.logic.coolant.name)
             sb.append(',').append(if (d.logic.shiftDown) 1 else 0)
             sb.append(',').append(if (d.logic.shiftUp) 1 else 0)
+            sb.append(',').append(d.speedLimit?.limitKmh ?: "")
             write(sb.toString())
         }
         if (now - lastFlushMs >= FLUSH_MS) {
@@ -118,7 +119,7 @@ class RideLog(
                 " litres=${fmt3(d.fuel.litres)} used_since_fill=${fmt3(d.fuel.usedSinceFill)} km_since_fill=${fmt1(d.fuel.kmSinceFill)}")
             write("# wheel_kmh_per_count=${DashConfig.WHEEL_KMH_PER_COUNT} speed_from_front=${DashConfig.SPEED_FROM_FRONT}")
             write("type,ms,time,rpm,gear,throttle,coolant_c,vbat_mv,wheel_f,wheel_r,speed_kmh,flags," +
-                "lat,lon,gps_kmh,alt_m,gps_src,fuel_l,fuel_lph,fuel_used_l,fan,coolant_level,lug,shift")
+                "lat,lon,gps_kmh,alt_m,gps_src,fuel_l,fuel_lph,fuel_used_l,fan,coolant_level,lug,shift,limit_kmh")
         }.onFailure { recording = false; out = null }
     }
 

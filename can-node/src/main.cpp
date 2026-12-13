@@ -268,7 +268,7 @@ void setup() {
     logServer.attach(&sdLog);           // SD logs over Wi-Fi in update mode
     wifiOta.noteRestart();
 #endif
-    Serial.printf("# firmware %s, built %s %s\n", FW_VERSION, __DATE__, __TIME__);
+    Serial.printf("# firmware %s, built %s %s, bike %s\n", FW_VERSION, __DATE__, __TIME__, BIKE_NAME);
 
 #ifdef SELFTEST
     Serial.println("# Husky701 CAN node: SELFTEST, CAN bus not used");

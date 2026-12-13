@@ -35,6 +35,8 @@ class Dash(
         /** L/Power turned on or off: radios and refresh rate follow. */
         fun applyLowPower(on: Boolean)
         var mapAppName: String
+        /** The bike the dash is set up for ([Bike] name), kept across restarts. */
+        var bikeName: String
         /** Main page shows the throttle bar (Diagnostics toggle, kept across restarts). */
         var showThrottle: Boolean
         /** Opens the map app above the tacho strip. Null if it worked, else a message to show. */
@@ -339,6 +341,14 @@ class Dash(
     }
 
     /** Diagnostics: show or hide the throttle bar on the main page. */
+    /** Diagnostics > BIKE: the bike the dash is set up for. Only the Husqvarna 701 so far. */
+    val bike: Bike get() = Bike.of(platform.bikeName)
+    fun nextBike() {
+        val next = Bike.entries[(bike.ordinal + 1) % Bike.entries.size]
+        platform.bikeName = next.name
+        showToast("BIKE: ${next.label.uppercase()}" + if (Bike.entries.size == 1) " (MORE BIKES LATER)" else "")
+    }
+
     val showThrottle get() = platform.showThrottle
     fun toggleThrottle() {
         platform.showThrottle = !platform.showThrottle

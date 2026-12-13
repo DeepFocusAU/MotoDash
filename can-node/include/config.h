@@ -1,6 +1,21 @@
 // config.h - CAN node settings.
 #pragma once
 
+// ---------------- Bike -----------------------------------------
+// Which motorcycle the node decodes. Each bike puts its signals on different CAN IDs, so each
+// gets its own decoder table in can_decode.cpp. Only the Husqvarna 701 (2023) so far; more bikes
+// later. Must match the bike picked in MotoDash (Diagnostics > BIKE, Bike.canProfile).
+// Override per build with -DBIKE_PROFILE=... in platformio.ini.
+#define BIKE_HUSQVARNA_701 1
+#ifndef BIKE_PROFILE
+#define BIKE_PROFILE       BIKE_HUSQVARNA_701
+#endif
+#if BIKE_PROFILE == BIKE_HUSQVARNA_701
+#define BIKE_NAME          "Husqvarna 701"
+#else
+#error "Unknown BIKE_PROFILE: only BIKE_HUSQVARNA_701 is supported so far"
+#endif
+
 // ---------------- T-CAN485 board pins -----------------------
 // From LilyGO's pin map and lib/Mylibrary/pin_config.h.
 #define PIN_BOOST_EN       16   // ME2107 boost: 5 V for the MAX13487E. HIGH = on

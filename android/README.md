@@ -1,6 +1,6 @@
-# Husky701 Dash (Samsung Note 10)
+# MotoDash for Android (Samsung Note 10)
 
-An Android version of the Husky701 dash, for running a Samsung Note 10 as a single-purpose bike dash. It does the same job as the ESP32 dash (`esp32-dash/`) and gets the same telemetry from the under-seat CAN node, over Bluetooth LE instead of RS-485.
+MotoDash, the partner app to [MotoNav](https://github.com/DeepFocusAU/motonav), for running a Samsung Note 10 as a single-purpose bike dash. It does the same job as the ESP32 dash (`esp32-dash/`) and gets the same telemetry from the under-seat CAN node, over Bluetooth LE instead of RS-485.
 
 Both dashes can run at once: the CAN node sends RS-485 and Bluetooth side by side.
 
@@ -29,6 +29,10 @@ Everything else is a touch button on the page. There are no tap sequences on the
 **Key on, engine off:** after 3 minutes with CAN data, 0 rpm and the bike stopped, the warning shows. It plays a loud **beep pattern** at once (6 beeps over 2.7 s at about 2.8 kHz, `KEYON_BEEP_*`), then again every 30 s while it stays up (`KEYON_BEEP_REPEAT_MS`). Dismissing it snoozes it for 5 minutes, then it comes back, so it keeps going until the key is turned off or the engine is started. The beeps use the alarm stream at full volume, so they play with the phone on silent. With no CAN data there's no warning, because 0 rpm then only means "no data".
 
 The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action, 3 = brightness, 4 = Main's map view.
+
+## Bike
+
+Diagnostics shows the bike the dash is set up for: **Husqvarna 701**, the only one so far. Tap that line to change bike once more are added. Each bike needs its own numbers (tacho, shift points, coolant, wheel speed, fuel) and a matching CAN node profile (`BIKE_PROFILE` in `can-node/include/config.h`), because each bike puts its signals on different CAN IDs. See `Bike.kt`.
 
 ## Split screen (map app + tacho strip)
 
@@ -100,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File tools\provision.ps1
 
 **Maintenance:** on the Diagnostics page, tap **SETTINGS**, then tap it again within 5 s. The dash unpins and opens Settings, and it locks again at the next restart.
 
-**Exit to normal Android:** on the Diagnostics page, tap **EXIT DASH**, then tap it again within 5 s (only with the bike stopped). The dash closes and the phone goes back to Samsung's home screen, with the status bar, lock screen and normal screen timeout. It stays that way after a restart. To go back to the dash, open **Husky701 Dash** from the app drawer: it locks the phone into appliance mode again. The first time Home is pressed afterwards, Android may ask which home app to use: pick One UI Home, Always. Apps disabled by `provision.ps1` (camera, gallery, Chrome and so on) stay disabled; `-Release` re-enables them.
+**Exit to normal Android:** on the Diagnostics page, tap **EXIT DASH**, then tap it again within 5 s (only with the bike stopped). The dash closes and the phone goes back to Samsung's home screen, with the status bar, lock screen and normal screen timeout. It stays that way after a restart. To go back to the dash, open **MotoDash** from the app drawer: it locks the phone into appliance mode again. The first time Home is pressed afterwards, Android may ask which home app to use: pick One UI Home, Always. Apps disabled by `provision.ps1` (camera, gallery, Chrome and so on) stay disabled; `-Release` re-enables them.
 
 **Undo everything:** `tools\provision.ps1 -Release`.
 

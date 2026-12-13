@@ -1,4 +1,6 @@
-# Husky701 CAN node (LilyGO T-CAN485)
+# MotoDash CAN node (LilyGO T-CAN485)
+
+**Bike:** set by `BIKE_PROFILE` in `include/config.h`. Only `BIKE_HUSQVARNA_701` (2023 Husqvarna 701) so far; it must match the bike picked in MotoDash. The firmware prints it at start-up.
 
 Sits under the seat of a 2023 Husqvarna 701. It listens to the bike's CAN bus, decodes it, and sends telemetry frames to the dash over RS-485 at 50 frames/s. It also measures battery voltage.
 

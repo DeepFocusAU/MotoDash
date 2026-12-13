@@ -50,7 +50,7 @@ object SplitScreen {
     fun open(activity: Activity, dash: Dash, app: Dash.MapApp, brightness: Float): String? {
         val pkg = installedPackage(activity, app) ?: return "${app.label} NOT INSTALLED"
         if (!Settings.canDrawOverlays(activity)) {
-            // one-off: Settings > Apps > Husky701 Dash > Appear on top (provision.ps1 does it by adb)
+            // one-off: Settings > Apps > MotoDash > Appear on top (provision.ps1 does it by adb)
             runCatching {
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:${activity.packageName}")))
@@ -332,7 +332,7 @@ object SplitScreen {
         ).apply {
             gravity = Gravity.BOTTOM
             screenBrightness = brightness
-            title = "Husky701 tacho strip"
+            title = "MotoDash tacho strip"
         }
         val v = DashView(ctx, dash).apply { compact = true }
         v.setOnTouchListener { _, e -> onStripTouch(ctx, e); e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE }
@@ -388,7 +388,7 @@ object SplitScreen {
             PixelFormat.OPAQUE,
         ).apply {
             gravity = Gravity.TOP
-            title = "Husky701 map cap"
+            title = "MotoDash map cap"
             if (Build.VERSION.SDK_INT >= 30) {
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -436,7 +436,7 @@ class StripService : Service() {
             Notification.Builder(this, "strip")
         } else @Suppress("DEPRECATION") Notification.Builder(this)
         val n = b.setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("Husky701 dash")
+            .setContentTitle("MotoDash")
             .setContentText("Dash running behind the map")
             .setOngoing(true)
             .build()

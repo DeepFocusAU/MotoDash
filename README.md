@@ -1,8 +1,12 @@
-# Husky701 Dash
+# MotoDash
 
-An open-source digital dash for a **2023 Husqvarna 701**. A small ESP32 node under the seat listens to the bike's CAN bus and sends live telemetry to two dashes:
+**MotoDash** is an open-source digital dash for adventure motorcycles, and the partner app to **[MotoNav](https://github.com/DeepFocusAU/motonav)**, open-source offline ADV navigation. Together they turn one Android phone into the bike's dash and its map: MotoDash owns the bike link, the gauges and the home screen; MotoNav runs full screen above MotoDash's tacho strip and sends its next turn to the dash. Each also works on its own.
 
-- an **Android app** that runs a Samsung Note 10 as a full-screen dash, over Bluetooth LE (the current display)
+The first supported bike is the **2023 Husqvarna 701** (Diagnostics > bike). More bikes come later, each with a matching CAN node profile.
+
+A small ESP32 node under the seat listens to the bike's CAN bus and sends live telemetry to:
+
+- the **MotoDash Android app**, which runs a Samsung Note 10 as a full-screen dash, over Bluetooth LE (the current display)
 - a **LilyGO T-Display-S3** ESP32 dash, over a wired RS-485 link (the first display, now discontinued in favour of the Android app)
 
 **Docs site:** https://deepfocusau.github.io/husky701-dash/
@@ -79,6 +83,10 @@ Signals confirmed on the bike: rpm, throttle, gear, clutch, kill switch, throttl
 ## Safety
 
 This is a hobby project for off-road and test use. It is not a certified instrument. Check local road rules before relying on it. Wire everything through a fused, switched (ACC2) supply, and read the node's wiring notes before connecting anything to the bike.
+
+## Names
+
+MotoDash was called Husky701 Dash. The repo name, the Android package (`com.husky701.dash`) and the node's Bluetooth name (`Husky701`) are unchanged for now, so installed phones keep their settings and stay paired.
 
 ## Licence
 

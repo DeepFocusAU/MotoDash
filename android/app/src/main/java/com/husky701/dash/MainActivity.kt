@@ -92,6 +92,10 @@ class MainActivity : Activity(), Dash.Platform {
 
     override val applianceText: String get() = Appliance.describe(this)
 
+    override var bikeName: String
+        get() = prefs.getString("bike", Bike.DEFAULT.name)!!
+        set(v) { prefs.edit().putString("bike", v).apply() }
+
     override var mapAppName: String
         get() = prefs.getString("mapApp", Dash.MapApp.MOTONAV.name)!!
         set(v) { prefs.edit().putString("mapApp", v).apply() }

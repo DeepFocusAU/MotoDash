@@ -1344,7 +1344,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         fun on(f: Int) = if (t.has(f)) "ON" else "off"
         val lines = listOf(
             "Swipe left or right to change page" to label,
-            "" to text,
+            "bike    ${dash.bike.label}  (tap to change)" to orange,
             "source  ${dash.source.label}" + (if (dash.source == Dash.Source.SIM) "  ${dash.simulator.phaseName}" else "") to text,
             "link    ${if (alive) "OK" else "NO LINK"}  ${"%.1f".format(Locale.US, s.framesPerSec)} fps" to (if (alive) green else red),
             "        ok=${s.framesOk} crc=${s.crcErrors} drops=${s.seqDrops}" to text,
@@ -1392,6 +1392,9 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             c.drawText(line, W * 0.05f, y, mono)
             y += mono.textSize * 1.42f
         }
+        // the "bike" line (second) is the BIKE setting: tap it to change bike (only the Husqvarna 701 so far)
+        val bikeY = H * 0.11f + mono.textSize * 1.42f
+        buttons.add(Btn(RectF(W * 0.03f, bikeY - mono.textSize * 1.1f, W * 0.97f, bikeY + mono.textSize * 0.4f)) { dash.nextBike() })
         val by = H * 0.875f
         val bh = H * 0.055f
         val gap = W * 0.025f
@@ -1438,6 +1441,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("SD CARD TO PHONE", ux + bw / 2f, ly - H * 0.010f, labels)
+
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }

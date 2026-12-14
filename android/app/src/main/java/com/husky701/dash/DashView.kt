@@ -1391,10 +1391,10 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             mono.color = col
             c.drawText(line, W * 0.05f, y, mono)
             // blank lines are a small gap, so the text ends above the button rows
-            y += mono.textSize * (if (line.isEmpty()) 0.28f else 1.42f)
+            y += mono.textSize * (if (line.isEmpty()) 0.28f else 1.32f)
         }
         // the "bike" line (second) is the BIKE setting: tap it to change bike (only the Husqvarna 701 so far)
-        val bikeY = H * 0.11f + mono.textSize * 1.42f
+        val bikeY = H * 0.11f + mono.textSize * 1.32f
         buttons.add(Btn(RectF(W * 0.03f, bikeY - mono.textSize * 1.1f, W * 0.97f, bikeY + mono.textSize * 0.4f)) { dash.nextBike() })
         val by = H * 0.875f
         val bh = H * 0.055f

@@ -40,8 +40,14 @@ enum class Bike(
      */
     HONDA_CRF450RL(
         "Honda CRF450RL", "CRF450RL", "BIKE_HONDA_CRF450RL_KLINE",
-        rpmMax = 11000, rpmCruiseLow = 4000, rpmAmber = 7000, shiftRpm = 9500, shiftRpmCold = 8000,
-        lugRpm = 3500, wheelKmhPerCount = 0.0061f, fuelTankL = 7.6f, fuelDefaultL100 = 4.5f, fuelCutRpm = 2500,
+        // Honda publishes no redline or rev limit for the RL (no tacho). Dyno: peak power ~38 hp
+        // at 7,400-7,500 rpm, peak torque at 6,400-6,500 rpm, power falls away above that.
+        // Tank 7.6 L (Honda spec). Tune the tacho numbers from a K-Line log of the real limiter.
+        rpmMax = 10000, rpmCruiseLow = 3500, rpmAmber = 7500, shiftRpm = 8500, shiftRpmCold = 6500,
+        lugRpm = 3000, wheelKmhPerCount = 0.01f, fuelTankL = 7.6f, fuelDefaultL100 = 4.5f, fuelCutRpm = 2500,
+        // HDS K-Line (AiM HDS_TAB10 list): rpm, TPS, coolant, intake air, MAP, battery, ECU speed
+        // (sent as km/h x 100 in wheel_front), ignition angle, injection time. No gear, clutch,
+        // fan, kill or side stand switch data.
         fields = setOf(Field.RPM, Field.THROTTLE, Field.COOLANT, Field.BATTERY, Field.WHEEL_SPEED),
     );
 

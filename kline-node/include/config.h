@@ -18,8 +18,9 @@
 #define PIN_KLINE_TX       17
 #define PIN_KLINE_RX       16
 #define KLINE_BAUD         10400
-// Set to match the interface: 1 if a HIGH on the TX pin pulls the K-Line LOW (an NPN driver),
-// 1 if the RX pin reads LOW while the K-Line is HIGH. Check against crf450l_kline.cpp.
+// Rev B board (hardware/revB): TX drives the base of Q1 (MMBT3904 NPN), whose collector pulls the
+// K-Line low, so a HIGH on TX = line LOW: inverted. RX comes from the K-Line through a resistor
+// divider with BAT54S clamps: same polarity, not inverted.
 #define KLINE_TX_INVERT    1
 #define KLINE_RX_INVERT    0
 #define KLINE_WAKE_LOW_MS  70       // Honda wake-up: line low ...
@@ -35,8 +36,8 @@
 // BOM and compare with a multimeter (VBAT_CAL). The ECU's own battery reading is used instead
 // whenever K-Line data is fresh.
 #define PIN_VBAT           1
-#define VBAT_R_TOP         100.0f   // kOhm, CHECK against the rev B BOM
-#define VBAT_R_BOTTOM      18.0f    // kOhm, CHECK against the rev B BOM
+#define VBAT_R_TOP         100.0f   // kOhm, R20 (100k 1%) on rev B
+#define VBAT_R_BOTTOM      15.0f    // kOhm, R21 (15k 1%) on rev B: 16 V reads 2.09 V at the pin
 #define VBAT_CAL           1.000f
 #define VBAT_MIN_VALID_MV  3000
 #define VBAT_SAMPLES       8

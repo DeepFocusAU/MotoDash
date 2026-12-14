@@ -28,6 +28,8 @@ Data: rpm, throttle, coolant and intake air temperature, MAP, battery voltage, r
 No gear, clutch, fan, kill switch or side stand. Speed goes out as km/h x 100 in both wheel
 fields (MotoDash's Honda profile reads it at 0.01 km/h per count).
 
-## To check against the board
-- `KLINE_TX_INVERT` / `KLINE_RX_INVERT`: the transistor interface's polarity.
-- `VBAT_R_TOP` / `VBAT_R_BOTTOM`: the battery divider resistors from the rev B BOM.
+## Hardware files
+`hardware/revB/`: Gerbers, JLC BOM and CPL, and a layer preview. From the BOM: Q1 (MMBT3904) drives
+the K-Line (TX inverted in config.h), R20/R21 (100k/15k 1%) is the battery divider on GPIO1, and
+U1 (LMR51430) makes 3.3 V straight from the bike's 12 V. Bench-check the 3.3 V rail before
+fitting the board to the bike.

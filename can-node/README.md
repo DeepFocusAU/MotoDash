@@ -224,3 +224,24 @@ The node also sends telemetry over Bluetooth LE to the Android dash (`android/`,
 - To turn it off, set `BLE_ENABLE 0` in `include/config.h`. The UUIDs are there too, and must match `DashConfig.kt` in the Android project.
 
 **Piezo switch for the phone:** wire the switch between **IO32** and GND (`PIN_TAP_SWITCH`). The node counts the taps with the same timing as the ESP32 dash and sends each finished gesture to the phone. IO32 takes 3.3 V at most, so a switch that outputs +12 V needs an optocoupler. Check that IO32 is free on your header before wiring it.
+
+## Bike tracker (find my bike)
+
+The node can also act as an **open** "find my bike" tag. While it's powered and no phone is
+connected, it broadcasts a standard tracker beacon so nearby phones report its location:
+
+- **Apple Find My** (OpenHaystack): view with [macless-haystack](https://github.com/dchristl/macless-haystack) / OpenHaystack.
+- **Google Find My Device network**: view with [GoogleFindMyTools](https://github.com/leonboe1/GoogleFindMyTools).
+
+Set the keys in `secrets.ini` (`findmy_key` = OpenHaystack advertisement key, base64; `fmdn_eid` =
+GoogleFindMyTools EID, hex). Leave one blank to use only the other. No keys = tracker off.
+
+What this is and isn't:
+- It's a **by-the-book tag**. It makes no attempt to hide, so a nearby iPhone or Android phone may
+  flag it as an "unknown tracker found moving with you". That alert is a safety feature, left on.
+- A DIY tag does **not** show in Apple's Find My or Google's Find Hub apps (those list only
+  certified tags). You view it in the matching tool above.
+- The node runs on switched power, so it only beacons while the bike has power. For tracking a
+  fully-off bike, add an always-on 12 V feed (and an always-on low-power build) or a GPS/4G module.
+
+Bench-test it without a bike on an Adafruit HUZZAH32 Feather: see `../tracker-test/`.

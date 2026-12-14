@@ -17,6 +17,7 @@
 #include "log_server.h"
 
 #include "selftest.h"
+#include "tracker.h"
 
 static CanBus     can;
 static CanDecoder decoder;
@@ -25,6 +26,7 @@ static SdLog      sdLog;
 static Gps        gps;
 #if BLE_ENABLE
 static BleLink    ble;
+static Tracker    tracker;   // open find-my-bike beacon while parked with no phone connected
 #endif
 
 static uint8_t  seq = 0;
@@ -265,6 +267,7 @@ void setup() {
     tapsBegin();
 #if BLE_ENABLE
     ble.begin();
+    tracker.begin();
     logServer.attach(&sdLog);           // SD logs over Wi-Fi in update mode
     wifiOta.noteRestart();
 #endif
@@ -329,6 +332,9 @@ void loop() {
 #if BLE_ENABLE
     if (taps) ble.sendTaps((uint8_t)taps);
     serviceUpdates(now);
+    // Find-my-bike beacon: only when a phone isn't connected and we're not in Wi-Fi update mode.
+    // The node runs on switched power, so this covers key-on-but-parked, not a fully-off bike.
+    tracker.update(!ble.connected() && !wifiOta.active(), now);
 #else
     (void)taps;
 #endif

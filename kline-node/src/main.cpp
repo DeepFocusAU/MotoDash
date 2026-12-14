@@ -8,10 +8,12 @@
 #include "kline.h"
 #include "decoder.h"
 #include "../../can-node/src/ble_link.h"
+#include "../../can-node/src/tracker.h"
 
 static KLine        kline;
 static KLineDecoder decoder;
 static BleLink      ble;
+static Tracker      tracker;   // open find-my-bike beacon while parked with no phone connected
 static uint8_t      seq = 0;
 static uint16_t     lastVbat = TELEM_VBAT_UNKNOWN;
 static bool         sim = false;
@@ -88,6 +90,7 @@ void setup() {
     analogReadResolution(12);
     kline.begin();
     ble.begin();
+    tracker.begin();
     ble.setOtaStatus("no Wi-Fi update on the K-Line node yet: upload over USB-C");
 }
 
@@ -111,6 +114,9 @@ void loop() {
 
     uint8_t cmd; String ssid, pass;
     if (ble.takeOtaCommand(cmd, ssid, pass)) ble.setOtaStatus("no Wi-Fi update on the K-Line node yet: upload over USB-C");
+
+    // Find-my-bike beacon while no phone is connected (node runs on switched power).
+    tracker.update(!ble.connected(), now);
 
     while (Serial.available()) {
         const char c = Serial.read();

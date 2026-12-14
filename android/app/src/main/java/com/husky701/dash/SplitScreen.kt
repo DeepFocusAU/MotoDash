@@ -116,6 +116,10 @@ object SplitScreen {
     }
     /** Sent with the height: the rider hid the strip from MotoNav. Its presence also tells MotoNav it can ask. */
     private const val MOTONAV_EXTRA_STRIP_HIDDEN = "au.motonav.app.extra.DASH_STRIP_HIDDEN"
+    /** Sent with the height: the dash's screen brightness (0..1, night dimming included; -1 = the phone's own).
+     *  MotoNav uses it while the strip is hidden, when the strip's window no longer sets it (Damien, 2026-12-14). */
+    private const val MOTONAV_EXTRA_BRIGHTNESS = "au.motonav.app.extra.DASH_BRIGHTNESS"
+    private var brightness = -1f
 
     // MotoNav asks the dash to hide or show the strip (its tab at the bottom of the map).
     const val ACTION_STRIP_VISIBLE = "com.husky701.dash.action.STRIP_VISIBLE"
@@ -131,7 +135,8 @@ object SplitScreen {
         runCatching {
             ctx.sendBroadcast(Intent(MOTONAV_ACTION_STRIP).setPackage(MOTONAV_PKG)
                 .putExtra(MOTONAV_EXTRA_STRIP_PX, px)
-                .putExtra(MOTONAV_EXTRA_STRIP_HIDDEN, px > 0 && stripHidden))
+                .putExtra(MOTONAV_EXTRA_STRIP_HIDDEN, px > 0 && stripHidden)
+                .putExtra(MOTONAV_EXTRA_BRIGHTNESS, brightness))
         }
     }
 
@@ -314,6 +319,7 @@ object SplitScreen {
 
     private fun showStrip(activity: Activity, dash: Dash, brightness: Float) {
         if (strip != null) return
+        this.brightness = brightness
         val ctx = activity.applicationContext
         val wm = ctx.getSystemService(WindowManager::class.java)
         val screenH = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.height()
@@ -418,7 +424,9 @@ object SplitScreen {
     }
 
     fun setBrightness(ctx: Context, level: Float) {
+        brightness = level
         val v = strip ?: return
+        if (!expanded) tellMotoNav(ctx.applicationContext, stripHeight(ctx))
         val lp = stripParams ?: return
         lp.screenBrightness = level
         runCatching { ctx.applicationContext.getSystemService(WindowManager::class.java).updateViewLayout(v, lp) }

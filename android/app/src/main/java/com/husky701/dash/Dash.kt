@@ -39,6 +39,8 @@ class Dash(
         var bikeName: String
         /** Main page shows the throttle bar (Diagnostics toggle, kept across restarts). */
         var showThrottle: Boolean
+        /** Speed limit sign beside the speed (Diagnostics toggle, kept across restarts). Off: no lookups either. */
+        var showSpeedLimit: Boolean
         /** Opens the map app above the tacho strip. Null if it worked, else a message to show. */
         fun openSplit(app: MapApp): String?
         /** Back to the full-screen dash. */
@@ -181,7 +183,7 @@ class Dash(
             }
         }
         tpms.update()
-        speedLimit?.update(gps)
+        if (platform.showSpeedLimit) speedLimit?.update(gps)
         route?.update(gps)
         rideLog?.update(live, canOk, t, gps, this)
 
@@ -354,6 +356,15 @@ class Dash(
         platform.showThrottle = !platform.showThrottle
         showToast(if (platform.showThrottle) "THROTTLE SHOWN" else "THROTTLE HIDDEN")
     }
+
+    /** Diagnostics: show or hide the speed limit sign (off also stops the OpenStreetMap lookups). */
+    val showSpeedLimit get() = platform.showSpeedLimit
+    fun toggleSpeedLimit() {
+        platform.showSpeedLimit = !platform.showSpeedLimit
+        showToast(if (platform.showSpeedLimit) "SPEED LIMIT SHOWN" else "SPEED LIMIT HIDDEN")
+    }
+    /** The posted limit to show and log, or null (unknown, or the sign is turned off). */
+    val limitKmh: Int? get() = if (platform.showSpeedLimit) speedLimit?.limitKmh else null
 
     /** Asks for the Wi-Fi name and password (set by MainActivity); the answer is null if cancelled. */
     var askWifi: ((String, String, (Pair<String, String>?) -> Unit) -> Unit)? = null

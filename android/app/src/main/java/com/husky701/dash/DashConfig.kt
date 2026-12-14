@@ -24,16 +24,16 @@ object DashConfig {
     const val TAP_MAX = 4
 
     // ---- tacho ----
-    const val RPM_MAX = 9000
-    const val RPM_CRUISE_LOW = 3500
+    val RPM_MAX get() = Bike.current.rpmMax   // per bike, see Bike.kt (701: 9000)
+    val RPM_CRUISE_LOW get() = Bike.current.rpmCruiseLow   // per bike, see Bike.kt (701: 3500)
     // From the 2023 701 Enduro owner's manual (7.16 Tachometer) and spec sheet:
     // peak torque 6500 rpm, peak power and the recommended shift speed 8000 rpm,
     // and the bike's own shift warning drops to 6500 rpm while the coolant is under 35 °C.
-    const val RPM_AMBER = 5000         // amber 5000-8000: the strong part of the power band
-    const val SHIFT_RPM = 8000         // red + shift light: Husqvarna's recommended shift speed
-    const val SHIFT_RPM_COLD = 6500    // shift light while the engine is cold...
+    val RPM_AMBER get() = Bike.current.rpmAmber   // per bike, see Bike.kt (701: 5000)
+    val SHIFT_RPM get() = Bike.current.shiftRpm   // per bike, see Bike.kt (701: 8000)
+    val SHIFT_RPM_COLD get() = Bike.current.shiftRpmCold   // per bike, see Bike.kt (701: 6500)
     const val SHIFT_COLD_BELOW_C = 35f // ...coolant below this
-    const val LUG_RPM = 3000
+    val LUG_RPM get() = Bike.current.lugRpm   // per bike, see Bike.kt (701: 3000)
     const val LUG_THROTTLE_PCT = 60
     const val LUG_MIN_GEAR = 2
     const val LUG_HOLD_MS = 400L
@@ -79,7 +79,7 @@ object DashConfig {
     // Calibrated against phone GPS on the 27 Nov 2026 rides: 13,452 samples
     // above 20 km/h, median 0.0061 km/h per front count (IQR 0.0059-0.0062).
     // The old 0.0587 (KTMComputer's 690 figure) read ~9.6x high.
-    const val WHEEL_KMH_PER_COUNT = 0.0061f
+    val WHEEL_KMH_PER_COUNT get() = Bike.current.wheelKmhPerCount   // per bike, see Bike.kt (701: 0.0061f)
     const val SPEED_FROM_FRONT = true
     const val GPS_SPEED_MIN_KMH = 2.0f
 
@@ -99,12 +99,12 @@ object DashConfig {
     const val GPS_FIX_MAX_AGE_MS = 3000L    // no new location this long -> no fix
 
     // ---- fuel estimate (no fuel sensor), same model as the ESP32 dash ----
-    const val FUEL_TANK_L = 13.0f           // 701 Enduro tank - CHECK your owner's manual
-    const val FUEL_DEFAULT_L100 = 4.21f     // Husqvarna spec, 701 Enduro 2021-23; until real fill-ups replace it
+    val FUEL_TANK_L get() = Bike.current.fuelTankL   // per bike, see Bike.kt (701: 13.0f)
+    val FUEL_DEFAULT_L100 get() = Bike.current.fuelDefaultL100   // per bike, see Bike.kt (701: 4.21f)
     const val FUEL_HIST_MIN_KM = 30f
     const val FUEL_HIST_RATE = 0.3f
     const val FUEL_RANGE_BLEND_KM = 50f
-    const val FUEL_CUT_RPM = 2200
+    val FUEL_CUT_RPM get() = Bike.current.fuelCutRpm   // per bike, see Bike.kt (701: 2200)
     const val FUEL_CUT_THROTTLE = 3
     const val FUEL_CUT_MIN_KMH = 5f
     const val FUEL_IDLE_LOAD = 0.10f

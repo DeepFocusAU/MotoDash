@@ -32,7 +32,14 @@ The node's piezo taps (if fitted) still work: 1 tap = next page, 2 = page action
 
 ## Bike
 
-Diagnostics shows the bike the dash is set up for: **Husqvarna 701**, the only one so far. Tap that line to change bike once more are added. Each bike needs its own numbers (tacho, shift points, coolant, wheel speed, fuel) and a matching CAN node profile (`BIKE_PROFILE` in `can-node/include/config.h`), because each bike puts its signals on different CAN IDs. See `Bike.kt`.
+Diagnostics shows the bike the dash is set up for; tap that line to switch. Each bike has its own node and its own numbers (`Bike.kt`: tacho range, shift points, tank, fuel use), and lists which values its node sends. Values a node doesn't send show as unknown.
+
+| Bike | Node | Sends | Numbers |
+|---|---|---|---|
+| **Husqvarna 701** (2023) | CAN node (`can-node/`, `BIKE_PROFILE = BIKE_HUSQVARNA_701`) | everything on the dash | 9,000 r/min scale, shift 8,000 (6,500 cold), 13 L tank |
+| **Honda CRF450RL** | K-Line node, same Bluetooth frame and service UUID | rpm, throttle, coolant, battery, speed (assumed; to confirm) | 11,000 r/min scale, shift 9,500, 7.6 L tank (first guesses, to confirm) |
+
+Fuel and trip totals are kept per phone, not per bike, so reset them after switching bikes.
 
 ## Split screen (map app + tacho strip)
 

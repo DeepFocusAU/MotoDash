@@ -84,6 +84,8 @@ class Dash(
 
     class Alert(val id: Int, val bad: Boolean, val line1: String, val line2: String)
 
+    // The bike's numbers (tacho, shift, fuel) must be set before the models below read them.
+    private val bikeAtStart = Bike.of(platform.bikeName).also { Bike.current = it }
     val logic = DashLogic(clock)
     val fuel = FuelModel(store, clock)
     val trip = TripModel(store, clock)
@@ -344,10 +346,11 @@ class Dash(
 
     /** Diagnostics: show or hide the throttle bar on the main page. */
     /** Diagnostics > BIKE: the bike the dash is set up for. Only the Husqvarna 701 so far. */
-    val bike: Bike get() = Bike.of(platform.bikeName)
+    val bike: Bike get() = Bike.of(platform.bikeName).also { Bike.current = it }
     fun nextBike() {
         val next = Bike.entries[(bike.ordinal + 1) % Bike.entries.size]
         platform.bikeName = next.name
+        Bike.current = next
         showToast("BIKE: ${next.label.uppercase()}")
     }
 

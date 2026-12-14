@@ -1,17 +1,59 @@
-// Bike.kt - which motorcycle the dash is set up for (Diagnostics > BIKE).
+// Bike.kt - which motorcycle the dash is set up for (Diagnostics > bike line).
 package com.husky701.dash
 
 /**
- * The bike MotoDash is set up for. Only the Husqvarna 701 so far: the tacho, shift, coolant, wheel
- * speed and fuel numbers in [DashConfig] are its values. Adding a bike means a new entry here, its
- * numbers, and a matching CAN node profile ([canProfile] = BIKE_PROFILE in can-node/include/config.h),
- * because each bike puts its signals on different CAN IDs.
+ * The bike MotoDash is set up for, and the numbers that differ between bikes ([DashConfig] reads
+ * them from [current]). Each bike has its own node: the 701 a CAN node, the Honda a K-Line node.
+ * Both send the same Bluetooth frame (same service UUID), so the dash finds either one; a node
+ * leaves out what its bike can't tell it, and those values show as unknown ("-" or "?").
+ * [fields] lists what that bike's node sends, so the dash can leave the rest out quietly.
  */
-enum class Bike(val label: String, val shortLabel: String, val canProfile: String) {
-    HUSQVARNA_701("Husqvarna 701", "HQV 701", "BIKE_HUSQVARNA_701");
+enum class Bike(
+    val label: String,
+    val shortLabel: String,
+    /** The node firmware profile to match (BIKE_PROFILE in can-node/include/config.h for CAN nodes). */
+    val nodeProfile: String,
+    val rpmMax: Int,
+    val rpmCruiseLow: Int,
+    val rpmAmber: Int,
+    val shiftRpm: Int,
+    val shiftRpmCold: Int,
+    val lugRpm: Int,
+    val wheelKmhPerCount: Float,
+    val fuelTankL: Float,
+    val fuelDefaultL100: Float,
+    val fuelCutRpm: Int,
+    val fields: Set<Field>,
+) {
+    /** 2023 Husqvarna 701 Enduro, CAN node. Numbers from the owner's manual and the Nov 2026 rides. */
+    HUSQVARNA_701(
+        "Husqvarna 701", "HQV 701", "BIKE_HUSQVARNA_701",
+        rpmMax = 9000, rpmCruiseLow = 3500, rpmAmber = 5000, shiftRpm = 8000, shiftRpmCold = 6500,
+        lugRpm = 3000, wheelKmhPerCount = 0.0061f, fuelTankL = 13.0f, fuelDefaultL100 = 4.21f, fuelCutRpm = 2200,
+        fields = Field.entries.toSet(),
+    ),
+
+    /**
+     * Honda CRF450RL, K-Line node (Damien, 2026-12-14). It sends a different set of data from the 701:
+     * assumed rpm, throttle, coolant, battery and speed; no gear, clutch, map switch, fan, kill or stand.
+     * CHECK the numbers: redline, shift point and tank (7.6 L) are first guesses until confirmed.
+     */
+    HONDA_CRF450RL(
+        "Honda CRF450RL", "CRF450RL", "BIKE_HONDA_CRF450RL_KLINE",
+        rpmMax = 11000, rpmCruiseLow = 4000, rpmAmber = 7000, shiftRpm = 9500, shiftRpmCold = 8000,
+        lugRpm = 3500, wheelKmhPerCount = 0.0061f, fuelTankL = 7.6f, fuelDefaultL100 = 4.5f, fuelCutRpm = 2500,
+        fields = setOf(Field.RPM, Field.THROTTLE, Field.COOLANT, Field.BATTERY, Field.WHEEL_SPEED),
+    );
+
+    /** What a bike's node can send. */
+    enum class Field { RPM, THROTTLE, COOLANT, BATTERY, WHEEL_SPEED, GEAR, CLUTCH, MAP2, FAN, KILL, STAND }
+
+    fun has(f: Field) = f in fields
 
     companion object {
         val DEFAULT = HUSQVARNA_701
         fun of(name: String?): Bike = entries.firstOrNull { it.name == name } ?: DEFAULT
+        /** The bike in use; set from the saved setting at start-up and when it changes. */
+        @Volatile var current: Bike = DEFAULT
     }
 }

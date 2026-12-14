@@ -41,6 +41,8 @@ object DashConfig {
     const val VALUE_CYCLE_MS = 15000L
     /** Split screen: share of the screen height the tacho strip takes (map app above). */
     const val SPLIT_STRIP_FRACTION = 0.20f
+    /** Split screen: swipe down on the strip hides it this long (to reach Google Maps' X), then it comes back. */
+    const val SPLIT_PEEK_MS = 8000L
 
     // ---- coolant ----
     // Rides of 27 Nov 2026 (49 min, stop-start and 70-80 km/h): the fan holds

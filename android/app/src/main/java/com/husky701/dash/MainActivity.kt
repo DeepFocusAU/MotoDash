@@ -39,6 +39,9 @@ class MainActivity : Activity(), Dash.Platform {
     override var showThrottle: Boolean
         get() = prefs.getBoolean("showThrottle", true)
         set(v) { prefs.edit().putBoolean("showThrottle", v).apply() }
+    override var showSpeedLimit: Boolean
+        get() = prefs.getBoolean("showSpeedLimit", true)
+        set(v) { prefs.edit().putBoolean("showSpeedLimit", v).apply() }
 
     // App-private storage, on a phone that's a dedicated dash.
     override var wifiSsid: String

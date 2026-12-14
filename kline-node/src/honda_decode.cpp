@@ -1,0 +1,49 @@
+// honda_decode.cpp - Honda PGM-FI table 0x11 (0x10 on some ECUs), CRF450RL/L.
+//
+// Byte layout as used by community Honda K-Line tools; CONFIRM ON THE BIKE with the raw
+// dump (serial command 'd'): blip the throttle, watch the temps climb, ride to see speed.
+//   [0..1] rpm (big-endian)     [2] TPS volts   [3] TPS % x 1.6
+//   [4] ECT volts  [5] ECT degC + 40            [6] IAT volts  [7] IAT degC + 40
+//   [8] MAP volts  [9] MAP kPa                  [12] battery V x 10   [13] speed km/h
+#include "config.h"
+#if BIKE_PROFILE == BIKE_HONDA_CRF450RL_KLINE
+#include <Arduino.h>
+#include "decoder.h"
+
+void KLineDecoder::feed(uint8_t table, const uint8_t *d, int len, uint32_t now) {
+    if (len < 14) return;
+    (void)table;
+    rpm_    = (uint16_t)(d[0] << 8 | d[1]);
+    tpsPct_ = (uint8_t)min(100, (int)lroundf(d[3] / 1.6f));
+    ectC_   = (int16_t)d[5] - 40;
+    iatC_   = (int16_t)d[7] - 40;
+    mapKpa_ = d[9];
+    vbat_mV_ = (uint16_t)d[12] * 100;
+    kmh_    = d[13];
+    lastMs_ = now;
+    any_ = true;
+}
+
+bool KLineDecoder::fresh(uint32_t now) const { return any_ && now - lastMs_ < KLINE_FRESH_MS; }
+
+void KLineDecoder::fill(TelemetryPayload &p, uint32_t now) const {
+    memset(&p, 0, sizeof(p));
+    p.version    = TELEM_VERSION;
+    p.gear       = TELEM_GEAR_UNKNOWN;     // the ECU doesn't send gear
+    p.coolant_dC = TELEM_COOLANT_UNKNOWN;
+    p.clock_hour = TELEM_CLOCK_UNKNOWN;
+    p.clock_min  = TELEM_CLOCK_UNKNOWN;
+    if (!fresh(now)) return;               // never show old values
+    p.rpm        = rpm_;
+    p.throttle   = (uint8_t)lroundf(tpsPct_ * 2.55f);
+    p.coolant_dC = (int16_t)(ectC_ * 10);
+    // ECU road speed as km/h x 100 in both wheel fields (MotoDash Honda profile: 0.01 per count).
+    p.wheel_front = p.wheel_rear = (uint16_t)kmh_ * 100;
+    p.flags = TELEM_FLAG_CAN_OK | TELEM_FLAG_KILL_RUN | (tpsPct_ > 2 ? TELEM_FLAG_THROTTLE_OPEN : 0);
+}
+
+void KLineDecoder::print() const {
+    Serial.printf("rpm=%u tps=%u%% ect=%dC iat=%dC map=%ukPa ecuV=%.1f speed=%ukm/h",
+                  rpm_, tpsPct_, ectC_, iatC_, mapKpa_, vbat_mV_ / 1000.0f, kmh_);
+}
+#endif

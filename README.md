@@ -2,6 +2,10 @@
 
 **MotoDash** is an open-source digital dash for adventure motorcycles, and the partner app to **[MotoNav](https://github.com/DeepFocusAU/motonav)**, open-source offline ADV navigation. Together they turn one Android phone into the bike's dash and its map: MotoDash owns the bike link, the gauges and the home screen; MotoNav runs full screen above MotoDash's tacho strip and sends its next turn to the dash. Each also works on its own.
 
+![MotoDash and MotoNav side by side (simulated)](docs/screenshots/motodash-and-motonav.png)
+
+*The full MotoDash on the left, and MotoNav running above MotoDash's tacho strip on the right, on a Samsung Galaxy Note 10. Dash figures are from the simulator.*
+
 The first supported bike is the **2023 Husqvarna 701** (Diagnostics > bike). More bikes come later, each with a matching CAN node profile.
 
 A small ESP32 node under the seat listens to the bike's CAN bus and sends live telemetry to:

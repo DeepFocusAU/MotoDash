@@ -15,6 +15,11 @@
 //                             Write [1][ssid len][ssid][pass len][pass] = start update mode on that
 //                             Wi-Fi network, [0] = stop. Read/notify: status text, e.g.
 //                             "ready 192.168.43.57" (see wifi_ota.h).
+//   DiagCmd   BLE_DIAG_CMD_UUID  write: MotoScan commands, newline-terminated JSON (may be chunked).
+//   DiagEvt   BLE_DIAG_EVT_UUID  notify: MotoScan replies and sniff batches, newline-terminated
+//                             JSON in chunks of DIAG_BLE_CHUNK bytes (see motoscan.h).
+// Up to CONFIG_BT_NIMBLE_MAX_CONNECTIONS phones at once (advertising carries on while one is
+// connected), so MotoScan can join while the dash phone is connected.
 #pragma once
 #include <Arduino.h>
 
@@ -41,6 +46,13 @@ public:
     void setOtaStatus(const String &status);
     // Update mode: slow link, no telemetry frames, and Wi-Fi gets priority on the shared radio.
     void setQuiet(bool on);
+
+    // MotoScan: one command line from the phone, taken once. Returns false if there is none.
+    bool takeDiagCommand(String &line);
+    // MotoScan: sends a reply (newline-terminated JSON) to subscribed phones, chunked.
+    void sendDiag(const String &text);
+    // A phone is subscribed to MotoScan replies.
+    bool diagListening() const;
 
 private:
     uint32_t framesSent_ = 0;

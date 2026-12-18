@@ -87,6 +87,8 @@
 #define BLE_TAPS_UUID      "7a1e0003-4b8f-4c1e-9a70-701d45a00001"
 #define BLE_MODE_UUID      "7a1e0004-4b8f-4c1e-9a70-701d45a00001"   // phone writes 1 = SIM, 0 = LIVE
 #define BLE_OTA_UUID       "7a1e0005-4b8f-4c1e-9a70-701d45a00001"   // update mode, see wifi_ota.h
+#define BLE_DIAG_CMD_UUID  "7a1e0006-4b8f-4c1e-9a70-701d45a00001"   // MotoScan: app -> node, JSON lines
+#define BLE_DIAG_EVT_UUID  "7a1e0007-4b8f-4c1e-9a70-701d45a00001"   // MotoScan: node -> app, JSON lines (notify)
 #define BLE_FRAME_DIV      2        // send every 2nd RS-485 frame: 25 frames/s to the phone
 
 // ---------------- Over-the-air updates (wifi_ota.h) ---------
@@ -97,7 +99,7 @@
 #define OTA_PASSWORD       ""
 #endif
 // Shown at boot, in the status line and on the phone (update line), to confirm an update took.
-#define FW_VERSION         "1.9"     // 1.3: SD logs over Wi-Fi. 1.4: status to phone. 1.5: send retries. 1.6: logging paused in Wi-Fi mode. 1.7: packed log transfer, oldest logs deleted when the card fills. 1.8: packed transfer crash fixes, crash restart shown on the phone. 1.9: SD buffer freed in Wi-Fi mode (heap was down to 17 kB), card read errors reported
+#define FW_VERSION         "2.0"     // 2.0: MotoScan sniff + diagnostic mode (fault codes). 1.3: SD logs over Wi-Fi. 1.4: status to phone. 1.5: send retries. 1.6: logging paused in Wi-Fi mode. 1.7: packed log transfer, oldest logs deleted when the card fills. 1.8: packed transfer crash fixes, crash restart shown on the phone. 1.9: SD buffer freed in Wi-Fi mode (heap was down to 17 kB), card read errors reported
 #define OTA_HOSTNAME       "husky701-node"  // reached as husky701-node.local
 #define OTA_CONNECT_MS     30000    // give up joining Wi-Fi after this
 #define OTA_IDLE_MS        600000   // update mode ends after 10 min with no upload or log download
@@ -109,3 +111,18 @@
 #define TAP_QUIET_MS       40       // line must be still this long before a new pulse counts
 #define TAP_GAP_MS         450      // this long after the last pulse ends the gesture
 #define TAP_MAX            4        // more taps than this are ignored
+
+// ---------------- MotoScan (motoscan.h) ----------------------
+// Fault codes from the MotoScan app. Sniff is passive; diagnostic mode is the only time the
+// node transmits, engine off only. Set to 0 to build without it (node stays strictly read-only).
+#define MOTOSCAN_ENABLE        1
+#define DIAG_RPM_ID            0x120    // rpm in D0-D1; any rpm ends diagnostic mode at once
+#define DIAG_OBD_FUNCTIONAL_ID 0x7DF    // OBD-II broadcast request ID
+#define DIAG_PAD               0x55     // fill byte for unused frame bytes
+#define DIAG_TIMEOUT_MS        1000     // normal reply timeout
+#define DIAG_PENDING_MS        5000     // extra wait after NRC 0x78 (response pending)
+#define DIAG_IDLE_MS           300000   // diagnostic mode ends after 5 min with no command
+#define DIAG_SNIFF_MAX_IDS     96       // distinct IDs held in the sniff table
+#define DIAG_SNIFF_MS          60       // sniff batch interval
+#define DIAG_SNIFF_BATCH       12       // changed IDs per batch
+#define DIAG_BLE_CHUNK         180      // bytes per notification (fits iOS and Android MTUs)

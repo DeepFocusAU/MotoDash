@@ -15,9 +15,17 @@
 #include "taps.h"
 #include "wifi_ota.h"
 #include "log_server.h"
+#include "motoscan.h"
 
 #include "selftest.h"
 #include "tracker.h"
+
+// MotoScan (fault codes from the phone) needs BLE and the real CAN bus.
+#if MOTOSCAN_ENABLE && BLE_ENABLE && !defined(SELFTEST)
+#define HAVE_MOTOSCAN 1
+#else
+#define HAVE_MOTOSCAN 0
+#endif
 
 static CanBus     can;
 static CanDecoder decoder;
@@ -53,6 +61,9 @@ static void handleFrame(const CanFrame &f) {
     decoder.feed(f.id, f.dlc, f.data, t);
     sniffer.feed(f, t);
     sdLog.log(f, t);
+#if HAVE_MOTOSCAN
+    motoScan.onFrame(f);
+#endif
 }
 
 static uint16_t readVbatMv() {
@@ -134,6 +145,10 @@ static void printStatus(uint32_t now) {
                   (unsigned long)ble.framesSent(), sim ? "SIM" : "LIVE", FW_VERSION);
     if (wifiOta.state() != WifiOta::State::Off) Serial.printf("# UPDATE %s\n", wifiOta.status().c_str());
 #endif
+#if HAVE_MOTOSCAN
+    Serial.printf("# MOTOSCAN %s  CAN %s\n", motoScan.stateName(),
+                  can.diagActive() ? "NORMAL MODE (may transmit)" : "listen-only");
+#endif
 }
 
 #if BLE_ENABLE
@@ -151,6 +166,9 @@ static void serviceUpdates(uint32_t now) {
     if (ble.takeOtaCommand(cmd, ssid, pass)) {
         if (cmd == 0) wifiOta.stop("off");
         else if (engineRunning(now)) wifiOta.stop("refused: engine running");
+#if HAVE_MOTOSCAN
+        else if (motoScan.active()) wifiOta.stop("refused: MotoScan diagnostic mode on");
+#endif
         else {
             ble.setQuiet(true);             // radio to Wi-Fi first, or Wi-Fi start-up crawls
             delay(500);                     // engine is off: let the phone take the slower link
@@ -226,6 +244,14 @@ static char workOutStatus(uint32_t now) {
 static void updateLed(uint32_t now) {
     ledStatus = workOutStatus(now);
 
+#if HAVE_MOTOSCAN
+    // Blue while MotoScan diagnostic mode has the CAN controller able to transmit.
+    if (motoScan.active()) {
+        neopixelWrite(PIN_LED, 0, 0, 25);
+        return;
+    }
+#endif
+
     if (sim) {
         // Flashes, so a green from made-up data can't be mistaken for a real one.
         static bool on = false;
@@ -270,6 +296,9 @@ void setup() {
     tracker.begin();
     logServer.attach(&sdLog);           // SD logs over Wi-Fi in update mode
     wifiOta.noteRestart();
+#endif
+#if HAVE_MOTOSCAN
+    motoScan.begin(&can, &ble, handleFrame);
 #endif
     Serial.printf("# firmware %s, built %s %s, bike %s\n", FW_VERSION, __DATE__, __TIME__, BIKE_NAME);
 
@@ -332,6 +361,9 @@ void loop() {
 #if BLE_ENABLE
     if (taps) ble.sendTaps((uint8_t)taps);
     serviceUpdates(now);
+#if HAVE_MOTOSCAN
+    motoScan.poll(millis(), engineRunning(millis()), sim || wifiOta.active());
+#endif
     // Find-my-bike beacon: only when a phone isn't connected and we're not in Wi-Fi update mode.
     // The node runs on switched power, so this covers key-on-but-parked, not a fully-off bike.
     tracker.update(!ble.connected() && !wifiOta.active(), now);

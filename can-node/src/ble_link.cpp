@@ -14,6 +14,10 @@ static NimBLECharacteristic *frameCh = nullptr;
 static NimBLECharacteristic *tapsCh  = nullptr;
 static NimBLECharacteristic *modeCh  = nullptr;
 static NimBLECharacteristic *otaCh   = nullptr;
+static NimBLECharacteristic *diagCmdCh = nullptr;
+static NimBLECharacteristic *diagEvtCh = nullptr;
+static QueueHandle_t diagQueue = nullptr;   // char* lines, BLE task -> loop()
+static std::string   diagRx;                // partial line, BLE task only
 static volatile bool simWanted = false;
 static volatile uint16_t connHandle = 0xFFFF;
 static volatile bool quiet = false;     // update mode: slow link, Wi-Fi gets the radio
@@ -27,17 +31,20 @@ static std::string otaSsid, otaPass;
 namespace {
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s, ble_gap_conn_desc *desc) override {
-        connHandle = desc->conn_handle;
+        if (connHandle == 0xFFFF) connHandle = desc->conn_handle;   // first phone: the dash
         // Short connection interval (7.5-15 ms units of 1.25 ms) so 25 frames/s fit easily.
         // In update mode, slow (100-200 ms): the radio is shared and Wi-Fi needs the airtime.
         if (quiet) s->updateConnParams(desc->conn_handle, 80, 160, 0, 600);
         else       s->updateConnParams(desc->conn_handle, 6, 12, 0, 400);
-        Serial.println("# BLE: phone connected");
+        Serial.printf("# BLE: phone connected (%u)\n", (unsigned)s->getConnectedCount());
+        // Keep advertising so a second phone (MotoScan) can connect alongside the dash.
+        if (s->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::startAdvertising();
     }
-    void onDisconnect(NimBLEServer *) override {
+    void onDisconnect(NimBLEServer *, ble_gap_conn_desc *desc) override {
         // NimBLE restarts advertising by itself after a disconnect.
         Serial.println("# BLE: phone disconnected");
-        connHandle = 0xFFFF;
+        if (desc->conn_handle == connHandle) connHandle = 0xFFFF;
+        diagRx.clear();
         // Never left on made-up data without the phone that asked for it.
         simWanted = false;
         if (modeCh) { const uint8_t v = 0; modeCh->setValue(&v, 1); }
@@ -87,6 +94,25 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
 };
 }
 
+namespace {
+// MotoScan commands: newline-terminated JSON, possibly split across writes.
+class DiagCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *ch) override {
+        const std::string v = ch->getValue();
+        diagRx += v;
+        size_t p;
+        while ((p = diagRx.find('\n')) != std::string::npos) {
+            if (p > 0 && p < 512 && diagQueue) {
+                char *line = strdup(diagRx.substr(0, p).c_str());
+                if (line && xQueueSend(diagQueue, &line, 0) != pdTRUE) free(line);
+            }
+            diagRx.erase(0, p + 1);
+        }
+        if (diagRx.size() > 1024) diagRx.clear();
+    }
+};
+}
+
 bool BleLink::takeOtaCommand(uint8_t &cmd, String &ssid, String &pass) {
     std::string s, p;
     portENTER_CRITICAL(&otaLock);
@@ -132,6 +158,10 @@ void BleLink::begin() {
         NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::WRITE);
     setText(otaCh, "off, fw " FW_VERSION);
     otaCh->setCallbacks(new OtaCallbacks());
+    diagQueue = xQueueCreate(8, sizeof(char *));
+    diagCmdCh = svc->createCharacteristic(BLE_DIAG_CMD_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    diagCmdCh->setCallbacks(new DiagCallbacks());
+    diagEvtCh = svc->createCharacteristic(BLE_DIAG_EVT_UUID, NIMBLE_PROPERTY::NOTIFY);
     svc->start();
 
     NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
@@ -174,4 +204,26 @@ void BleLink::sendTaps(uint8_t taps) {
     const uint8_t v[2] = {++tapSeq_, taps};
     tapsCh->setValue(v, sizeof(v));
     if (connected()) tapsCh->notify();
+}
+
+bool BleLink::takeDiagCommand(String &line) {
+    char *s = nullptr;
+    if (!diagQueue || xQueueReceive(diagQueue, &s, 0) != pdTRUE) return false;
+    line = s;
+    free(s);
+    return true;
+}
+
+bool BleLink::diagListening() const {
+    return diagEvtCh && connected() && diagEvtCh->getSubscribedCount() > 0;
+}
+
+void BleLink::sendDiag(const String &text) {
+    if (!diagListening()) return;
+    for (size_t i = 0; i < text.length(); i += DIAG_BLE_CHUNK) {
+        const size_t n = min((size_t)DIAG_BLE_CHUNK, text.length() - i);
+        diagEvtCh->setValue((const uint8_t *)text.c_str() + i, n);
+        diagEvtCh->notify();
+        delay(4);                       // let the stack drain between chunks
+    }
 }

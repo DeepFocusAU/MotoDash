@@ -245,3 +245,42 @@ What this is and isn't:
   fully-off bike, add an always-on 12 V feed (and an always-on low-power build) or a GPS/4G module.
 
 Bench-test it without a bike on an Adafruit HUZZAH32 Feather: see `../tracker-test/`.
+
+## MotoScan (fault codes)
+
+Firmware 2.0 adds MotoScan, for the separate MotoScan phone app. It runs on this same board and firmware. No extra wiring is needed, and the node keeps sending telemetry to the dash throughout.
+
+| Part | What it does | Transmits on the bike's bus? |
+|------|--------------|------------------------------|
+| Sniff | Live table of CAN IDs, sent to the app as IDs change | No. Works in normal listen-only operation |
+| Diagnostic mode | Find ECUs, read and clear fault codes (OBD-II modes 03/07/04, UDS 0x19/0x14), read ECU info, send raw requests | **Yes**, only while this mode is on |
+
+**Diagnostic mode is the only time this node transmits.** The controller is reinstalled in normal mode with TX on IO27.
+
+- **Starting it:** only on request from the app, with the engine off. Refused in SIM or Wi-Fi update mode.
+- **While it's on:** the LED shows **blue**, and the status line shows `MOTOSCAN DIAG  CAN NORMAL MODE (may transmit)`.
+- **Ending it:** it ends straight away if rpm appears on 0x120 (checked on every frame, including mid-request), the app unsubscribes or disconnects, SIM or update mode starts, or after 5 minutes without a command.
+- **When it ends:** both read-only layers come back (listen-only mode, TX parked on IO25, transceiver D held recessive) before the node listens again.
+- **While waiting for an ECU reply:** every frame read is passed to the normal frame handler, so decoding, SD logging and the sniffer carry on. The dash link pauses for up to a few seconds during long requests. The engine is off, so nothing important is lost.
+
+Set `MOTOSCAN_ENABLE 0` in `config.h` to build a strictly read-only node. The `selftest` build never includes MotoScan.
+
+**BLE:** the same service as the dash, with two more characteristics:
+
+- `7a1e0006` DiagCmd (write): newline-terminated JSON commands
+- `7a1e0007` DiagEvt (notify): newline-terminated JSON replies, in chunks of 180 bytes
+
+The node now keeps advertising while a phone is connected, so the MotoScan phone can join alongside the dash phone.
+
+| Command | Reply |
+|---|---|
+| `{"cmd":"ping"}` | `pong` (fw, bike, diag, sniff) |
+| `{"cmd":"diag","on":true}` / `false` | `diag` (`on`, `reason` when the node ends it) |
+| `{"cmd":"sniff","on":true,"id":288}` | `sniff`, then `frames` → `f:[[id,"hex"],...]` (changed IDs only) |
+| `{"cmd":"scan"}` | `scan` → `ecus:[{tx,rx,proto}]`, `framesSeen` |
+| `{"cmd":"read",tx,rx,proto}` | `dtcs` → `[{code,status,raw,mil?}]` |
+| `{"cmd":"clear",tx,rx,proto}` | `cleared`, or `error` `engine_running` |
+| `{"cmd":"info",tx,rx,proto}` | `info` → `{VIN, Part number, ...}` |
+| `{"cmd":"raw",tx,rx,data:"1902FF"}` | `raw` → `data` |
+
+`scan`, `read`, `clear`, `info` and `raw` need diagnostic mode on. Otherwise they reply `error` with `diag_off`.

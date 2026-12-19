@@ -94,8 +94,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             0f, 0f, 0f, 1f, 0f)))
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); postOnAnimation(frameLoop) }
-    override fun onDetachedFromWindow() { removeCallbacks(frameLoop); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); postOnAnimation(frameLoop); registerCell() }
+    override fun onDetachedFromWindow() { removeCallbacks(frameLoop); unregisterCell(); super.onDetachedFromWindow() }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bgPaint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
@@ -273,15 +273,20 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.030f
         labels.isFakeBoldText = true
         val chipX = W * 0.06f + titleW + W * 0.025f
+
+        // Mobile coverage bars, just left of the clock (main page only, beside the phone battery/clock).
+        digits.textSize = H * HEADER_DIGITS
+        val clockLeftRaw = W * 0.94f - digits.measureText(clockText())
+        val barsW = if (phoneBattery) drawSignalBars(c, clockLeftRaw - W * 0.012f, base) else 0f
+
         // SIM and L/P tags, stacked in the clock's height between the title (or battery %) and the
-        // clock, and only drawn where they clear it (a clock-sized battery % leaves little room)
+        // clock/bars, and only drawn where they clear them (a clock-sized battery % leaves little room)
         val tags = buildList {
             if (dash.source == Dash.Source.SIM) add("SIM")
             if (phoneBattery && dash.lowPower) add("L/P")
         }
         if (tags.isNotEmpty()) {
-            digits.textSize = H * HEADER_DIGITS
-            val clockLeft = W * 0.94f - digits.measureText(clockText()) - W * 0.02f
+            val clockLeft = clockLeftRaw - barsW - W * 0.02f
             labels.textSize = H * 0.018f
             val tw = tags.maxOf { labels.measureText(it) } + W * 0.03f
             if (chipX + tw <= clockLeft) {
@@ -330,6 +335,85 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         val ruleY = H * 0.074f - 1f / 25.4f * resources.displayMetrics.ydpi
         c.drawRect(W * 0.04f, ruleY, W * 0.96f, ruleY + 4f, fill)
         fill.shader = null
+    }
+
+    // ---- mobile coverage (main page header) ----
+    // Level 0..4 bars, or -1 for no service (no SIM, out of range, flight mode). Fed by a signal-strength
+    // listener, which delivers the level with no telephony permission (polling getSignalStrength() would
+    // need READ_PHONE_STATE). Works whether or not MotoNav is running, so the dash shows coverage on its own.
+    private var cellLevel = -1
+    private val telephony by lazy {
+        runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager }.getOrNull()
+    }
+    private var cellCallback: Any? = null
+
+    private fun setCellLevel(s: android.telephony.SignalStrength?) {
+        val tm = telephony
+        cellLevel = if (tm == null || s == null || tm.simState != android.telephony.TelephonyManager.SIM_STATE_READY) -1
+            else s.level.coerceIn(0, 4)
+    }
+
+    private fun registerCell() {
+        val tm = telephony ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val cb = object : android.telephony.TelephonyCallback(), android.telephony.TelephonyCallback.SignalStrengthsListener {
+                override fun onSignalStrengthsChanged(s: android.telephony.SignalStrength) = setCellLevel(s)
+            }
+            cellCallback = cb
+            runCatching { tm.registerTelephonyCallback(context.mainExecutor, cb) }
+        } else {
+            @Suppress("DEPRECATION")
+            val l = object : android.telephony.PhoneStateListener() {
+                @Deprecated("Deprecated in Java")
+                override fun onSignalStrengthsChanged(s: android.telephony.SignalStrength) = setCellLevel(s)
+            }
+            cellCallback = l
+            @Suppress("DEPRECATION")
+            runCatching { tm.listen(l, android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) }
+        }
+    }
+
+    private fun unregisterCell() {
+        val tm = telephony ?: return
+        val cb = cellCallback ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 31 && cb is android.telephony.TelephonyCallback) {
+            runCatching { tm.unregisterTelephonyCallback(cb) }
+        } else if (cb is android.telephony.PhoneStateListener) {
+            @Suppress("DEPRECATION")
+            runCatching { tm.listen(cb, android.telephony.PhoneStateListener.LISTEN_NONE) }
+        }
+        cellCallback = null
+    }
+
+    /** Four ascending coverage bars with their right edge at [rightX], centred on the clock digits.
+     *  Returns the total width used, including a trailing gap, so the header can keep clear of it. */
+    private fun drawSignalBars(c: Canvas, rightX: Float, base: Float): Float {
+        val n = 4
+        val bw = W * 0.011f
+        val gap = W * 0.006f
+        val totalW = n * bw + (n - 1) * gap
+        val maxH = H * 0.028f
+        val bottom = base - H * 0.0133f + maxH / 2f     // centred on the clock, like the battery
+        val left0 = rightX - totalW
+        for (i in 0 until n) {
+            val h = maxH * (0.45f + 0.183f * i)         // 45%, 63%, 82%, 100%
+            val x = left0 + i * (bw + gap)
+            rect.set(x, bottom - h, x + bw, bottom)
+            if (cellLevel >= 1 && i < cellLevel) {
+                fill.color = text
+                c.drawRoundRect(rect, bw * 0.3f, bw * 0.3f, fill)
+            } else {
+                stroke.color = faint
+                stroke.strokeWidth = 2f
+                c.drawRoundRect(rect, bw * 0.3f, bw * 0.3f, stroke)
+            }
+        }
+        if (cellLevel < 0) {                            // no service: a thin slash across the bars
+            stroke.color = label
+            stroke.strokeWidth = 2.5f
+            c.drawLine(left0, bottom, rightX, bottom - maxH, stroke)
+        }
+        return totalW + W * 0.02f
     }
 
     // ---- phone battery (main page header) ----

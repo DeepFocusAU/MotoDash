@@ -538,7 +538,7 @@ class Dash(
         vbatShown = 0f
     }
 
-    private fun showToast(s: String) { toastText = s; toastUntil = clock() + 2000 }
+    fun showToast(s: String) { toastText = s; toastUntil = clock() + 2000 }
 
     val toast: String?
         get() = if (clock() < toastUntil) toastText else null

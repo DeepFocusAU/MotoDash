@@ -103,6 +103,17 @@ object SplitScreen {
     // MotoNav's side of L/Power (au.motonav.app.LowPower): dark map and fewer frames.
     private const val MOTONAV_ACTION_LOW_POWER = "au.motonav.app.action.LOW_POWER"
     private const val MOTONAV_EXTRA_LOW_POWER = "au.motonav.app.extra.LOW_POWER_ON"
+    // Handlebar remote: in the mini-split the map is in front, so a remote press on the strip overlay
+    // is forwarded to MotoNav to act on (zoom etc.) instead of being handled by the dash.
+    private const val MOTONAV_ACTION_REMOTE = "au.motonav.app.action.REMOTE"
+    private const val MOTONAV_EXTRA_REMOTE_INPUT = "au.motonav.app.extra.REMOTE_INPUT"
+
+    fun forwardRemoteToMotoNav(ctx: Context, input: RemoteInput) {
+        runCatching {
+            ctx.sendBroadcast(Intent(MOTONAV_ACTION_REMOTE).setPackage(MOTONAV_PKG)
+                .putExtra(MOTONAV_EXTRA_REMOTE_INPUT, input.name))
+        }
+    }
 
     /** The dash's L/Power, sent to MotoNav with every launch and whenever it changes. */
     var lowPower = false

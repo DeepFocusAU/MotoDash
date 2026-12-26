@@ -97,6 +97,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); postOnAnimation(frameLoop); registerCell() }
     override fun onDetachedFromWindow() { removeCallbacks(frameLoop); unregisterCell(); super.onDetachedFromWindow() }
 
+    // Handlebar remote: the dash overlay window often holds key focus (full dash, and the strip), so the
+    // remote keys arrive here, not at MainActivity. Route them through the same handler. (In the app the
+    // Activity consumes matched keys first, so this only fires for the overlay or for unmatched keys.)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (DashRemote.handleKey(context, dash, event)) { invalidate(); return true }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bgPaint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
         glowPaint.shader = RadialGradient(w * 0.62f, h * 0.30f, w * 0.75f,

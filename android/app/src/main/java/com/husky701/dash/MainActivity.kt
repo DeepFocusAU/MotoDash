@@ -40,38 +40,7 @@ class MainActivity : Activity(), Dash.Platform {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::dash.isInitialized || !::view.isInitialized) return super.dispatchKeyEvent(event)
-        val code = event.keyCode
-        val step = DashRemote.learnStep
-        if (step != null) {
-            if (event.action == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_BACK) {
-                DashRemote.setCode(this, RemoteInput.entries[step], code)
-                val next = step + 1
-                if (next < RemoteInput.entries.size) {
-                    DashRemote.learnStep = next
-                } else {
-                    DashRemote.learnStep = null
-                    DashRemote.setEnabled(this, true)
-                    dash.showToast("REMOTE SET")
-                }
-                view.invalidate()
-            }
-            return code != KeyEvent.KEYCODE_BACK
-        }
-        if (DashRemote.enabled(this)) {
-            val input = DashRemote.inputFor(this, code)
-            if (input != null) {
-                if (event.action == KeyEvent.ACTION_DOWN && !dash.compact) {
-                    when (input) {
-                        // On the full dash the wheel pages like a swipe (down = forward), as do Back/Next.
-                        RemoteInput.SCROLL_UP, RemoteInput.BACK -> dash.swipe(-1)
-                        RemoteInput.SCROLL_DOWN, RemoteInput.NEXT -> dash.swipe(1)
-                        RemoteInput.PUSH -> dash.openSplit()
-                    }
-                    view.invalidate()
-                }
-                return true  // consume (incl. the wheel's volume keys, so phone volume never changes)
-            }
-        }
+        if (DashRemote.handleKey(this, dash, event)) { view.invalidate(); return true }
         return super.dispatchKeyEvent(event)
     }
 

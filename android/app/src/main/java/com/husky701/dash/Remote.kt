@@ -51,4 +51,35 @@ object DashRemote {
     /** Non-null while the "set up buttons" capture is running: the index into RemoteInput.entries. */
     @Volatile
     var learnStep: Int? = null
+
+    /**
+     * Handle a key event from the handlebar remote, from either the app Activity or the dash overlay
+     * window (whichever has key focus). Returns true if the key was consumed (so volume keys never
+     * reach the system). On the full dash the wheel/Back/Next page and the push opens the map split;
+     * in the mini-split the press is forwarded to MotoNav, which is in front, to act on.
+     */
+    fun handleKey(ctx: Context, dash: Dash, event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val step = learnStep
+        if (step != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_BACK) {
+                setCode(ctx, RemoteInput.entries[step], code)
+                if (step + 1 < RemoteInput.entries.size) learnStep = step + 1
+                else { learnStep = null; setEnabled(ctx, true); dash.showToast("REMOTE SET") }
+            }
+            return code != KeyEvent.KEYCODE_BACK
+        }
+        if (!enabled(ctx)) return false
+        val input = inputFor(ctx, code) ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (SplitScreen.stripMode) {
+                SplitScreen.forwardRemoteToMotoNav(ctx, input)   // map is in front: let MotoNav act
+            } else when (input) {                                // full dash: wheel/Back/Next page, push opens split
+                RemoteInput.SCROLL_UP, RemoteInput.BACK -> dash.swipe(-1)
+                RemoteInput.SCROLL_DOWN, RemoteInput.NEXT -> dash.swipe(1)
+                RemoteInput.PUSH -> dash.openSplit()
+            }
+        }
+        return true
+    }
 }

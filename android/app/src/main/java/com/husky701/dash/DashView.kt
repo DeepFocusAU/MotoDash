@@ -258,22 +258,23 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
 
     /** Handlebar remote setup: a modal prompt to press each control in turn; capture is in MainActivity. */
     private fun drawRemoteLearn(c: Canvas, step: Int) {
-        val prompts = listOf("SCROLL WHEEL UP", "SCROLL WHEEL DOWN", "PRESS WHEEL IN", "BACK BUTTON", "NEXT BUTTON")
-        val r = drawSheet(c, "SET UP REMOTE", listOf("Pair the remote to the phone first, then press each control"))
+        val prompts = listOf("WHEEL UP", "WHEEL DOWN", "WHEEL PUSH", "BACK BUTTON", "NEXT BUTTON")
+        val r = drawSheet(c, "SET UP REMOTE", listOf("Pair the remote first, then press each control"), tall = true)
         mono.textAlign = Paint.Align.CENTER
         mono.color = label
-        mono.textSize = H * 0.030f
-        c.drawText("Step ${step + 1} of ${prompts.size}", r.centerX(), r.top + H * 0.14f, mono)
+        mono.textSize = H * 0.028f
+        c.drawText("Step ${step + 1} of ${prompts.size}", r.centerX(), r.top + H * 0.13f, mono)
         digits.textAlign = Paint.Align.CENTER
         digits.color = label
-        digits.textSize = H * 0.030f
+        digits.textSize = H * 0.028f
         c.drawText("press", r.centerX(), r.top + H * 0.24f, digits)
         digits.color = orange
-        digits.textSize = H * 0.055f
-        c.drawText(prompts[step.coerceIn(0, prompts.lastIndex)], r.centerX(), r.top + H * 0.33f, digits)
+        digits.textSize = H * 0.050f
+        c.drawText(prompts[step.coerceIn(0, prompts.lastIndex)], r.centerX(), r.top + H * 0.34f, digits)
+        // CANCEL sits well above the help line at the sheet bottom.
         val bw = r.width() * 0.5f
         val bx = r.centerX() - bw / 2f
-        val by = r.bottom - H * 0.095f
+        val by = r.bottom - H * 0.17f
         button(c, bx, by, bx + bw, by + H * 0.055f, "CANCEL") { DashRemote.learnStep = null }
     }
 

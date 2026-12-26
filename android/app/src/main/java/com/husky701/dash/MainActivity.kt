@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -30,6 +31,49 @@ class MainActivity : Activity(), Dash.Platform {
     private lateinit var view: DashView
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("dash", MODE_PRIVATE) }
+
+    /**
+     * Handlebar remote: route hardware keys (from a BLE remote seen as a keyboard/media device) to the
+     * dash. On the full dash, Back/Next change page and the wheel push opens the map split. Matched keys
+     * are consumed, so the wheel's volume keys never change the phone volume. In the map split this
+     * Activity isn't focused, so MotoNav handles the remote there.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::dash.isInitialized || !::view.isInitialized) return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        val step = DashRemote.learnStep
+        if (step != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_BACK) {
+                DashRemote.setCode(this, RemoteInput.entries[step], code)
+                val next = step + 1
+                if (next < RemoteInput.entries.size) {
+                    DashRemote.learnStep = next
+                } else {
+                    DashRemote.learnStep = null
+                    DashRemote.setEnabled(this, true)
+                    dash.showToast("REMOTE SET")
+                }
+                view.invalidate()
+            }
+            return code != KeyEvent.KEYCODE_BACK
+        }
+        if (DashRemote.enabled(this)) {
+            val input = DashRemote.inputFor(this, code)
+            if (input != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && !dash.compact) {
+                    when (input) {
+                        RemoteInput.BACK -> dash.swipe(-1)
+                        RemoteInput.NEXT -> dash.swipe(1)
+                        RemoteInput.PUSH -> dash.openSplit()
+                        RemoteInput.SCROLL_UP, RemoteInput.SCROLL_DOWN -> {}  // wheel: no function on the full dash
+                    }
+                    view.invalidate()
+                }
+                return true  // consume (incl. the wheel's volume keys, so phone volume never changes)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     // ---- Dash.Platform ----
     override var sourceName: String

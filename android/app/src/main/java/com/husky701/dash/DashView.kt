@@ -253,6 +253,28 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         if (layer >= 0) c.restoreToCount(layer)
         dash.alert?.let { drawAlert(c, it) }
         dash.toast?.let { drawToast(c, it) }
+        DashRemote.learnStep?.let { drawRemoteLearn(c, it) }
+    }
+
+    /** Handlebar remote setup: a modal prompt to press each control in turn; capture is in MainActivity. */
+    private fun drawRemoteLearn(c: Canvas, step: Int) {
+        val prompts = listOf("SCROLL WHEEL UP", "SCROLL WHEEL DOWN", "PRESS WHEEL IN", "BACK BUTTON", "NEXT BUTTON")
+        val r = drawSheet(c, "SET UP REMOTE", listOf("Pair the remote to the phone first, then press each control"))
+        mono.textAlign = Paint.Align.CENTER
+        mono.color = label
+        mono.textSize = H * 0.030f
+        c.drawText("Step ${step + 1} of ${prompts.size}", r.centerX(), r.top + H * 0.14f, mono)
+        digits.textAlign = Paint.Align.CENTER
+        digits.color = label
+        digits.textSize = H * 0.030f
+        c.drawText("press", r.centerX(), r.top + H * 0.24f, digits)
+        digits.color = orange
+        digits.textSize = H * 0.055f
+        c.drawText(prompts[step.coerceIn(0, prompts.lastIndex)], r.centerX(), r.top + H * 0.33f, digits)
+        val bw = r.width() * 0.5f
+        val bx = r.centerX() - bw / 2f
+        val by = r.bottom - H * 0.095f
+        button(c, bx, by, bx + bw, by + H * 0.055f, "CANCEL") { DashRemote.learnStep = null }
     }
 
     // ================================================================== shared pieces
@@ -1536,6 +1558,15 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         labels.textSize = H * 0.016f
         labels.color = label
         c.drawText("SPEED SIGN", x0 + bw / 2f, ly - H * 0.010f, labels)
+        // handlebar Bluetooth remote: tap toggles on/off, hold starts the learn-buttons setup
+        val rx = x0 + bw + gap
+        button(c, rx, ly, rx + bw, ly + bh, if (DashRemote.enabled(context)) "REMOTE ON" else "REMOTE OFF",
+            selected = DashRemote.enabled(context),
+            hold = { DashRemote.learnStep = 0; invalidate() }) { DashRemote.setEnabled(context, !DashRemote.enabled(context)) }
+        labels.textAlign = Paint.Align.CENTER
+        labels.textSize = H * 0.016f
+        labels.color = label
+        c.drawText("HOLD: SET UP", rx + bw / 2f, ly - H * 0.010f, labels)
         button(c, x0 + bw + gap, by, x0 + 2 * bw + gap, by + bh, "BRIGHT ${dash.brightnessText}") { dash.stepBrightness() }
         button(c, x0 + 2 * (bw + gap), by, x0 + 3 * bw + 2 * gap, by + bh, if (dash.maintenanceArmed) "TAP AGAIN" else "SETTINGS",
             primary = dash.maintenanceArmed) { dash.maintenancePress() }

@@ -472,7 +472,8 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         return tx - x + digits.measureText(s)
     }
 
-    /** A lightning bolt centred on [cx], [cy], [h] tall: white with a black edge so it reads on any fill. */
+    /** A lightning bolt centred on [cx], [cy], [h] tall: a dark body with a light edge, so it stays
+     *  visible on the light (green/amber) battery fill while charging (Damien, 2026-12-26). */
     private fun drawBolt(c: Canvas, cx: Float, cy: Float, h: Float) {
         val w = h * 0.62f
         val p = android.graphics.Path().apply {
@@ -484,10 +485,12 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             lineTo(cx + w * 0.02f, cy - h * 0.08f)
             close()
         }
-        stroke.color = Color.BLACK
+        // Light halo first (so the dark bolt still reads over the dark, unfilled part of the battery),
+        // then a near-black body on top.
+        stroke.color = Color.WHITE
         stroke.strokeWidth = 3f
         c.drawPath(p, stroke)
-        fill.color = Color.WHITE
+        fill.color = Color.rgb(20, 22, 24)
         c.drawPath(p, fill)
     }
 

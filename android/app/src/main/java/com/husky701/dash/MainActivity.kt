@@ -62,10 +62,10 @@ class MainActivity : Activity(), Dash.Platform {
             if (input != null) {
                 if (event.action == KeyEvent.ACTION_DOWN && !dash.compact) {
                     when (input) {
-                        RemoteInput.BACK -> dash.swipe(-1)
-                        RemoteInput.NEXT -> dash.swipe(1)
+                        // On the full dash the wheel pages like a swipe (down = forward), as do Back/Next.
+                        RemoteInput.SCROLL_UP, RemoteInput.BACK -> dash.swipe(-1)
+                        RemoteInput.SCROLL_DOWN, RemoteInput.NEXT -> dash.swipe(1)
                         RemoteInput.PUSH -> dash.openSplit()
-                        RemoteInput.SCROLL_UP, RemoteInput.SCROLL_DOWN -> {}  // wheel: no function on the full dash
                     }
                     view.invalidate()
                 }

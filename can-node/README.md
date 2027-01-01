@@ -283,4 +283,12 @@ Set `MOTOSCAN_ENABLE 0` in `config.h` to build a strictly read-only node. The `s
 | `{"cmd":"info",tx,rx,proto}` | `info` → `{VIN, Part number, ...}` |
 | `{"cmd":"raw",tx,rx,data:"1902FF"}` | `raw` → `data` |
 
+**Sender contract (any MotoDash sender, CAN or K-line).** The app shows its MOTOSCAN page only when the sender says it supports it:
+
+1. The sender's BLE service (`7a1e0001…`) has DiagCmd (`7a1e0006`) and DiagEvt (`7a1e0007`). A build without MotoScan leaves both out.
+2. After every connect, the app writes `{"cmd":"ping"}`. The sender must answer `{"evt":"pong","proto":1,"scan":true,"bus":"can","clearAllowed":true,...}`. `bus` is `"can"` or `"kline"`, and `clearAllowed` mirrors `MOTOSCAN_ALLOW_CLEAR`.
+3. No characteristics, no `pong` within 3 s (the app tries 3 times), `"scan":false`, or a `proto` the app doesn't know: the page stays hidden. The engine-running rule still applies on top of this.
+
+A K-line sender (the CRF450RL node) implements the same JSON commands and replies over the same two characteristics, and the same page works unchanged.
+
 `scan`, `read`, `clear`, `info` and `raw` need diagnostic mode on. Otherwise they reply `error` with `diag_off`.

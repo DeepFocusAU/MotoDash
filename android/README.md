@@ -167,6 +167,7 @@ values to put in `DashConfig.kt` (and the ESP32 dash's `config.h`).
 
 The **MotoScan** page comes after Diagnostics. It reads fault codes through the CAN node, on the same phone and the same Bluetooth link as the dash. It needs CAN node firmware 2.0 or later (see [can-node](../can-node/README.md#motoscan-fault-codes)).
 
+- **Only for senders that support it.** After every connect the app sends `ping`. The page exists only if the sender answers `pong` with `"scan":true` (the sender contract, see [can-node](../can-node/README.md#motoscan-fault-codes)). The CAN node does this from firmware 2.0, and a K-line sender can use the same contract. Older or read-only-only builds work as before, just without the page.
 - **Engine off only.** The page exists only with live data and rpm at 0, and the swipes, taps and page dots skip it otherwise. If the engine starts while you're on it, the dash goes back to Main and stops the session. The node ends it by itself too, on any rpm.
 - **Read-only by default.** **SCAN** starts a read-only session: the node finds the ECUs, reads the first one's codes and can read ECU info. It refuses to clear codes or send raw requests for the whole session.
 - **Clearing is deliberate.** Hold **SCAN** for a session that allows clearing, then tap **CLEAR CODES** twice within 5 s. If the node is built with `MOTOSCAN_ALLOW_CLEAR 0`, it stays read-only and the page says so.

@@ -3,6 +3,9 @@
 // Talks to the CAN node's MotoScan mode over the same BLE link as the dash (DiagCmd / DiagEvt,
 // newline-delimited JSON; see can-node/src/motoscan.h and the "MotoScan" section of its README).
 //
+//  - The page only exists if the sender says it supports MotoScan: after every connect the app
+//    sends "ping" and needs a "pong" with "scan":true and a known "proto" (the sender contract in
+//    can-node/README.md; a K-line sender answers the same way). No answer: page hidden.
 //  - The page only exists with the engine off (live data, rpm 0). If the engine starts, the dash
 //    leaves the page and stops the session; the node also ends it by itself on any rpm.
 //  - SCAN starts a read-only session: find ECUs, read codes, ECU info. The node refuses clear
@@ -28,6 +31,21 @@ class MotoScan(
     }
 
     enum class Session { OFF, STARTING, READ_ONLY, CLEAR_ALLOWED, STOPPING }
+
+    /** What the sender said about MotoScan on this connection. */
+    enum class Support { UNKNOWN, YES, NO }
+
+    var support = Support.UNKNOWN
+        private set
+    val supported get() = support == Support.YES
+    /** "can" or "kline", from the sender's pong. */
+    var bus: String? = null
+        private set
+    /** The sender's build allows clearing (MOTOSCAN_ALLOW_CLEAR). */
+    var nodeClearAllowed = true
+        private set
+    private var pingTries = 0
+    private var pingSentAt = 0L
 
     var session = Session.OFF
         private set
@@ -61,7 +79,10 @@ class MotoScan(
     fun scanPress() = withSession(readOnly = true) { findEcus() }
 
     /** Hold SCAN: start a session that allows clearing (the node must be built to allow it). */
-    fun clearSessionPress() = withSession(readOnly = false) { findEcus() }
+    fun clearSessionPress() {
+        if (!nodeClearAllowed) { status = "NODE IS BUILT READ-ONLY"; return }
+        withSession(readOnly = false) { findEcus() }
+    }
 
     fun readPress() {
         val e = ecu ?: return scanPress()
@@ -106,12 +127,22 @@ class MotoScan(
 
     // ------------------------------------------------------------ housekeeping
 
-    /** Call every tick. linkUp: BLE connected and the node has MotoScan. */
+    /** Call every tick. linkUp: BLE connected and the sender has the MotoScan characteristics. */
     fun tick(linkUp: Boolean) {
         if (!linkUp) {
             if (session != Session.OFF || busy) status = "LINK LOST"
             reset()
+            support = Support.UNKNOWN      // ask again on the next connect (the firmware may have changed)
+            pingTries = 0
             return
+        }
+        if (support == Support.UNKNOWN && (pingTries == 0 || clock() - pingSentAt > PING_TIMEOUT_MS)) {
+            if (pingTries >= PING_TRIES) support = Support.NO
+            else {
+                pingTries++
+                pingSentAt = clock()
+                send("{\"cmd\":\"ping\"}")
+            }
         }
         if (busy && clock() - sentAt > REPLY_TIMEOUT_MS) {
             status = "NO REPLY FROM NODE"
@@ -136,6 +167,7 @@ class MotoScan(
         val m = runCatching { MiniJson.parse(line) as? Map<String, Any?> }.getOrNull() ?: return
         val evt = m["evt"] as? String ?: return
         when (evt) {
+            "pong" -> onPong(m)
             "diag" -> onDiag(m)
             "scan" -> if (waitingFor == "scan") onScan(m)
             "dtcs" -> if (waitingFor == "read") onDtcs(m)
@@ -147,6 +179,13 @@ class MotoScan(
             }
             "error" -> onError(m)
         }
+    }
+
+    private fun onPong(m: Map<String, Any?>) {
+        val proto = (m["proto"] as? Double)?.toInt()
+        support = if (m["scan"] == true && proto == PROTOCOL) Support.YES else Support.NO
+        bus = m["bus"] as? String
+        nodeClearAllowed = m["clearAllowed"] != false
     }
 
     private fun onDiag(m: Map<String, Any?>) {
@@ -256,6 +295,10 @@ class MotoScan(
     companion object {
         /** Long enough for a UDS session with response-pending replies, or a full scan. */
         const val REPLY_TIMEOUT_MS = 12_000L
+        /** The MotoScan JSON protocol this app speaks (MOTOSCAN_PROTOCOL in the sender). */
+        const val PROTOCOL = 1
+        const val PING_TIMEOUT_MS = 3_000L
+        const val PING_TRIES = 3
 
         /** Generic SAE J2012 meanings. KTM/Husqvarna-specific codes: add from the 690/701 service manual. */
         private val GENERIC = mapOf(

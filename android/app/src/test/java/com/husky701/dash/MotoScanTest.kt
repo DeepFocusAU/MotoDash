@@ -127,4 +127,41 @@ class MotoScanTest {
         assertEquals("Chassis (ABS) - generic code", MotoScan.describe("C0035-1C"))
         assertEquals("Crankshaft position sensor A", MotoScan.describe("P0335-00"))
     }
+
+    @Test fun pingOnConnectAndPongDecidesSupport() {
+        val m = scan()
+        assertFalse(m.supported)
+        m.tick(linkUp = true)
+        assertEquals("""{"cmd":"ping"}""", sent.last())
+        m.onLine("""{"evt":"pong","proto":1,"scan":true,"bus":"kline","clearAllowed":false}""")
+        assertTrue(m.supported)
+        assertEquals("kline", m.bus)
+        m.clearSessionPress()
+        assertEquals("NODE IS BUILT READ-ONLY", m.status)
+        assertTrue(sent.none { it.contains("\"readOnly\":false") })
+    }
+
+    @Test fun noPongOrWrongProtocolHidesScan() {
+        val m = scan()
+        repeat(MotoScan.PING_TRIES + 1) { m.tick(linkUp = true); now += MotoScan.PING_TIMEOUT_MS + 1 }
+        assertEquals(MotoScan.Support.NO, m.support)
+        assertEquals(MotoScan.PING_TRIES, sent.count { it == """{"cmd":"ping"}""" })
+
+        val m2 = scan()
+        m2.tick(linkUp = true)
+        m2.onLine("""{"evt":"pong","proto":2,"scan":true}""")
+        assertFalse(m2.supported)
+    }
+
+    @Test fun linkLossForgetsSupportAndAsksAgain() {
+        val m = scan()
+        m.tick(linkUp = true)
+        m.onLine("""{"evt":"pong","proto":1,"scan":true,"bus":"can"}""")
+        assertTrue(m.supported)
+        m.tick(linkUp = false)
+        assertEquals(MotoScan.Support.UNKNOWN, m.support)
+        sent.clear()
+        m.tick(linkUp = true)
+        assertEquals("""{"cmd":"ping"}""", sent.last())
+    }
 }

@@ -156,10 +156,13 @@ void BleLink::begin() {
         NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::WRITE);
     setText(otaCh, "off, fw " FW_VERSION);
     otaCh->setCallbacks(new OtaCallbacks());
+#if MOTOSCAN_ACTIVE
+    // Only in builds with MotoScan: the app looks for these, then asks "ping" to confirm.
     diagQueue = xQueueCreate(8, sizeof(char *));
     diagCmdCh = svc->createCharacteristic(BLE_DIAG_CMD_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     diagCmdCh->setCallbacks(new DiagCallbacks());
     diagEvtCh = svc->createCharacteristic(BLE_DIAG_EVT_UUID, NIMBLE_PROPERTY::NOTIFY);
+#endif
     svc->start();
 
     NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();

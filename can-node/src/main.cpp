@@ -20,12 +20,8 @@
 #include "selftest.h"
 #include "tracker.h"
 
-// MotoScan (fault codes from the phone) needs BLE and the real CAN bus.
-#if MOTOSCAN_ENABLE && BLE_ENABLE && !defined(SELFTEST)
-#define HAVE_MOTOSCAN 1
-#else
-#define HAVE_MOTOSCAN 0
-#endif
+// MotoScan (fault codes from the phone) needs BLE and the real CAN bus: see MOTOSCAN_ACTIVE.
+#define HAVE_MOTOSCAN MOTOSCAN_ACTIVE
 
 static CanBus     can;
 static CanDecoder decoder;

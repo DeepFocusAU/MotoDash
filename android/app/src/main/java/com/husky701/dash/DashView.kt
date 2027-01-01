@@ -1603,6 +1603,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             MotoScan.Session.CLEAR_ALLOWED -> "CLEARING ALLOWED"
             MotoScan.Session.STOPPING -> "stopping"
         }}" to sessionCol
+        lines += "sender  ${(m.bus ?: "?").uppercase()} bus${if (m.nodeClearAllowed) "" else ", read-only build"}" to label
         lines += "ecu     ${m.ecu?.let { "${it.label}  (${m.ecuIndex + 1}/${m.ecus.size})" } ?: "-"}" to text
         lines += m.status to (if (m.busy) amber else orange)
         lines += "" to text
@@ -1654,7 +1655,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
         // bottom row: scan (hold: clearing session) | read | clear (twice)
         button(c, x0, by, x0 + bw, by + bh, "SCAN", selected = m.on, enabled = idle,
             hold = { m.clearSessionPress() }) { m.scanPress() }
-        caption(x0, by, "HOLD: ALLOW CLEAR")
+        caption(x0, by, if (m.nodeClearAllowed) "HOLD: ALLOW CLEAR" else "READ-ONLY NODE")
         button(c, x1, by, x1 + bw, by + bh, "READ CODES", enabled = idle && m.ecu != null) { m.readPress() }
         button(c, x2, by, x2 + bw, by + bh, if (m.clearArmed) "TAP AGAIN" else "CLEAR CODES",
             primary = m.clearArmed,

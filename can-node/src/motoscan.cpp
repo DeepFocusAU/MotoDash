@@ -395,7 +395,11 @@ void handle(const String &line, uint32_t now, bool blocked) {
                 strcmp(in["proto"] | "obd", "uds") == 0};
 
     if (!strcmp(cmd, "ping")) {
+        // Capabilities: the app shows its MOTOSCAN page only if "scan" is true (see README).
         out["evt"] = "pong";
+        out["proto"] = MOTOSCAN_PROTOCOL;
+        out["scan"] = true;
+        out["bus"] = MOTOSCAN_BUS;
         out["fw"] = FW_VERSION;
         out["bike"] = BIKE_NAME;
         out["bitrate"] = 500;

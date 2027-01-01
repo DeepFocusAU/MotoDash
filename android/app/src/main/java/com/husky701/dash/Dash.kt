@@ -147,8 +147,10 @@ class Dash(
     /** Link up and the node is getting frames from the bike. Everything from CAN is greyed out otherwise. */
     val canOk get() = alive && parser.latest.has(Telem.FLAG_CAN_OK)
 
-    /** The node's firmware has MotoScan (2.0+) and the link is up. */
-    val scanSupported get() = ble?.state == BleTelemetry.State.CONNECTED && ble.diagSupported
+    /** Link up and the sender has the MotoScan characteristics (it may still say no to "ping"). */
+    private val scanLinkUp get() = ble?.state == BleTelemetry.State.CONNECTED && ble.diagSupported
+    /** The sender (CAN node 2.0+, or any sender that follows the contract) said it supports MotoScan. */
+    val scanSupported get() = scanLinkUp && motoScan.supported
     /**
      * The MOTOSCAN page exists: live data, node has MotoScan, engine not running. Hidden (skipped by
      * swipes and taps, no page dot) the moment rpm shows; the dash leaves it and stops the session.
@@ -208,7 +210,7 @@ class Dash(
             if (keyOnSinceMs == 0L) keyOnSinceMs = nowMs
         } else keyOnSinceMs = 0L
 
-        motoScan.tick(scanSupported)
+        motoScan.tick(scanLinkUp)
         if (!scanAvailable) {
             if (motoScan.session != MotoScan.Session.OFF)
                 motoScan.stop(if (alive && t.rpm > 0) "ENGINE RUNNING - SESSION STOPPED" else null)

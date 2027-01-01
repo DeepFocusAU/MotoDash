@@ -116,6 +116,15 @@
 // Fault codes from the MotoScan app. Sniff is passive; diagnostic mode is the only time the
 // node transmits, engine off only. Set to 0 to build without it (node stays strictly read-only).
 #define MOTOSCAN_ENABLE        1
+// MotoScan is in this build: BLE on, not the selftest build. Without it the node has no
+// DiagCmd/DiagEvt characteristics and the app hides its MOTOSCAN page.
+#if MOTOSCAN_ENABLE && BLE_ENABLE && !defined(SELFTEST)
+#define MOTOSCAN_ACTIVE 1
+#else
+#define MOTOSCAN_ACTIVE 0
+#endif
+#define MOTOSCAN_PROTOCOL      1        // MotoScan JSON protocol version, sent in the ping reply
+#define MOTOSCAN_BUS           "can"    // what this sender reads codes over ("can"; a K-line node: "kline")
 #define MOTOSCAN_ALLOW_CLEAR   1        // 0: every diagnostic session is read-only, whatever the phone asks
 #define DIAG_RPM_ID            0x120    // rpm in D0-D1; any rpm ends diagnostic mode at once
 #define DIAG_OBD_FUNCTIONAL_ID 0x7DF    // OBD-II broadcast request ID

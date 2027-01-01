@@ -62,6 +62,21 @@
 // 0-121. Check: key on, engine off, full throttle, and read tps_raw in the status line.
 #define KLINE_TPS_RAW_MAX  160
 
+// ---------------- Gear, worked out from rpm and speed (gear_calc.h) ----
+// Ratios from Honda's 2021 CRF450RL owner's manual. CHANGE GEAR_FINAL if the sprockets aren't 13/51.
+#define GEAR_PRIMARY       2.357f
+#define GEAR_RATIOS        {2.357f, 1.705f, 1.300f, 1.090f, 0.916f, 0.793f}
+#define GEAR_FINAL         3.923f
+// Rolling circumference of the rear tyre in metres: estimated for the 120/80-18. This also soaks up
+// any error in the ECU's speed. To set it, hold a steady speed in a known gear and read the log:
+//   GEAR_WHEEL_M = 2.357 x gear ratio x 3.923 x 16.667 x km/h / rpm
+#define GEAR_WHEEL_M       2.04f
+#define GEAR_TOLERANCE     0.07f    // 5th and 6th are 15 % apart, so this can't match two
+#define GEAR_MIN_KMH       8        // below this, whole km/h steps are too coarse
+#define GEAR_MIN_RPM       1200
+#define GEAR_FIND_READS    3        // at about 20 reads/s
+#define GEAR_LOSE_READS    8
+
 // ---------------- Battery sense ------------------------------
 // Bike 12 V -> VBAT_R_TOP -> GPIO1 -> VBAT_R_BOTTOM -> GND. Set the resistors to the board's
 // BOM and compare with a multimeter (VBAT_CAL). The ECU's own battery reading is used instead
@@ -125,4 +140,4 @@
 #ifndef OTA_PASSWORD
 #define OTA_PASSWORD       ""
 #endif
-#define FW_VERSION         "K1.0"   // K1.0: D32 Pro board, SD log, Wi-Fi updates, LED, status table, K-Line in its own task
+#define FW_VERSION         "K1.1"   // K1.1: gear worked out from rpm and speed. K1.0: D32 Pro board, SD log, Wi-Fi updates, LED, status table, K-Line in its own task

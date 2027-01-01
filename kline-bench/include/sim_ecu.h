@@ -24,12 +24,16 @@ struct SimEcu {
         if (b[3] == 0x00) { const uint8_t id[10] = {1, 1, 0x1A, 1, 2, 0x31}; return tableReply(0x00, id, 10, out); }
         if (b[3] == 0x11) {
             const uint32_t saw = (ms / 10) % 1000, tri = saw < 500 ? saw : 1000 - saw;   // up and down over 10 s
-            const uint16_t rpm = (uint16_t)(1500 + tri * 10);
+            // 0..100 km/h and back, changing up through a CRF450RL's six gears (rpm per km/h in each)
+            static const uint16_t perKmh[6] = {178, 129, 98, 82, 69, 60};
+            const uint32_t kmh = tri / 5;
+            const int g = kmh < 20 ? 0 : kmh < 35 ? 1 : kmh < 50 ? 2 : kmh < 65 ? 3 : kmh < 80 ? 4 : 5;
+            const uint16_t rpm = (uint16_t)(kmh * perKmh[g] < 1500 ? 1500 : kmh * perKmh[g]);
             d[0] = rpm >> 8; d[1] = rpm & 0xFF;
             d[2] = (uint8_t)(27 + tri / 3); d[3] = (uint8_t)(tri * 120 / 500);
             d[4] = 0x40; d[5] = 85 + 40; d[6] = 0x90; d[7] = 25 + 40;
             d[8] = 0x60; d[9] = (uint8_t)(35 + tri / 8); d[10] = d[11] = 0xFF;
-            d[12] = 138; d[13] = (uint8_t)(tri / 5); d[14] = 0x01; d[15] = 0x40;
+            d[12] = 138; d[13] = (uint8_t)kmh; d[14] = 0x01; d[15] = 0x40;
             return tableReply(0x11, d, 20, out);
         }
         if (b[3] == 0xD1) { d[4] = 1; return tableReply(0xD1, d, 6, out); }   // in gear, running

@@ -3,6 +3,7 @@
 #pragma once
 #include <stdint.h>
 #include "telemetry_packet.h"
+#include "gear_calc.h"
 
 class KLineDecoder {
 public:
@@ -17,6 +18,7 @@ public:
     int  csv(char *out, size_t size, uint32_t nowMs) const;
     static const char *const CSV_COLUMNS;
     uint16_t rpm() const { return rpm_; }
+    uint8_t  gear(uint32_t nowMs) const;   // 0 = neutral, 1..6 worked out, TELEM_GEAR_UNKNOWN
 
 private:
     uint32_t lastMs_ = 0;
@@ -33,5 +35,6 @@ private:
     bool     anyStatus_ = false;
     uint8_t  state_ = 0;         // table 0xD1: 0 in gear, 1 neutral (or clutch in), 3 side stand down
     uint8_t  engine_ = 0;
+    GearCalc gearCalc_;
     bool     statusFresh(uint32_t nowMs) const { return anyStatus_ && nowMs - statusMs_ < 2000; }
 };

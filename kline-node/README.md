@@ -60,9 +60,12 @@ From other Hondas' tables. **Confirm on the CRF450RL.**
 | Speed | 0x11, 13 | km/h | yes | yes |
 | Injector time? | 0x11, 14-15 | unknown | no | raw |
 | Neutral / stand | 0xD1, 0 | 0 in gear, 1 neutral or clutch in, 3 stand down | sent, not shown yet | yes |
+| Gear 1-6 | worked out | rpm / speed against Honda's ratios (`GEAR_*` in config.h) | yes | yes |
 | Engine running | 0xD1, 4 | not 0 | no field | yes |
 
-"Sent, not shown yet": the app's Honda profile (`Bike.kt`) doesn't list STAND or GEAR.
+"Sent, not shown yet": the app's Honda profile (`Bike.kt`) doesn't list STAND.
+
+**Gear** needs about 8 km/h and the clutch out. It shows "-" while coasting, slipping the clutch or between gears, and "N" when stopped in neutral. Other sprockets: change `GEAR_FINAL`. The ECU has a gear position switch input (Honda wiring diagram, pin A-18), so a table scan may turn up the real gear.
 
 ## SD log (D32 Pro)
 `LOGnnnnn.CSV`, in the 701 log's format: `ms,id,data`.

@@ -147,7 +147,9 @@ static void simTables(uint32_t now) {
     if (now - last < KLINE_POLL_MS) return;
     last = now;
     const float rev = 0.5f + 0.5f * sinf(now / 1000.0f * 0.6f);
-    const uint16_t rpm = 1800 + (uint16_t)(rev * 7000);
+    const float kmh = rev * 90;
+    const int g = kmh < 20 ? 1 : kmh < 35 ? 2 : kmh < 50 ? 3 : kmh < 65 ? 4 : kmh < 80 ? 5 : 6;
+    const uint16_t rpm = (uint16_t)max(1500.0f, floorf(kmh) * GearCalc::rpmPerKmh(g));
     EcuTable m = {now, KLINE_TABLE, 20, {0}};
     uint8_t *d = m.data;
     d[0] = rpm >> 8; d[1] = rpm & 0xFF;
@@ -157,7 +159,7 @@ static void simTables(uint32_t now) {
     d[7] = 40 + 30;                       // 30 degC
     d[9] = (uint8_t)(35 + rev * 60);      // kPa
     d[12] = 138;                          // 13.8 V
-    d[13] = (uint8_t)(rev * 90);          // km/h
+    d[13] = (uint8_t)kmh;          // km/h
     takeTable(m);
     if (now - lastStatus >= KLINE_STATUS_MS) {
         lastStatus = now;

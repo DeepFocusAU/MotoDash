@@ -33,14 +33,23 @@ void KLineDecoder::feed(uint8_t table, const uint8_t *d, int len, uint32_t now) 
     injRaw_ = len >= 16 ? (uint16_t)(d[14] << 8 | d[15]) : 0;
     lastMs_ = now;
     any_ = true;
+    gearCalc_.feed(rpm_, kmh_, statusFresh(now) && state_ == 1);
 }
 
 bool KLineDecoder::fresh(uint32_t now) const { return any_ && now - lastMs_ < KLINE_FRESH_MS; }
 
+// The ECU's live table has no gear, so it's worked out (gear_calc.h). Neutral comes from the status
+// table: 1 can also mean clutch in, so it only counts as neutral when the bike isn't moving.
+uint8_t KLineDecoder::gear(uint32_t now) const {
+    if (!fresh(now)) return TELEM_GEAR_UNKNOWN;
+    if (statusFresh(now) && state_ == 1 && kmh_ == 0) return 0;
+    return gearCalc_.gear();
+}
+
 void KLineDecoder::fill(TelemetryPayload &p, uint32_t now) const {
     memset(&p, 0, sizeof(p));
     p.version    = TELEM_VERSION;
-    p.gear       = TELEM_GEAR_UNKNOWN;     // the ECU doesn't send gear
+    p.gear       = TELEM_GEAR_UNKNOWN;
     p.coolant_dC = TELEM_COOLANT_UNKNOWN;
     p.clock_hour = TELEM_CLOCK_UNKNOWN;
     p.clock_min  = TELEM_CLOCK_UNKNOWN;
@@ -51,24 +60,23 @@ void KLineDecoder::fill(TelemetryPayload &p, uint32_t now) const {
     // ECU road speed as km/h x 100 in both wheel fields (MotoDash Honda profile: 0.01 per count).
     p.wheel_front = p.wheel_rear = (uint16_t)kmh_ * 100;
     p.flags = TELEM_FLAG_CAN_OK | TELEM_FLAG_KILL_RUN | (tpsPct_ > 2 ? TELEM_FLAG_THROTTLE_OPEN : 0);
-    if (statusFresh(now)) {
-        if (state_ != 3) p.flags |= TELEM_FLAG_STAND_UP;
-        // 1 can also mean clutch in, so it only counts as neutral when the bike isn't moving
-        if (state_ == 1 && kmh_ == 0) p.gear = 0;
-    }
+    if (statusFresh(now) && state_ != 3) p.flags |= TELEM_FLAG_STAND_UP;
+    p.gear = gear(now);
 }
 
 const char *const KLineDecoder::CSV_COLUMNS =
-    "rpm,tps_pct,tps_raw,coolant_c,intake_c,map_kpa,batt_v,speed_kmh,inj_raw,state,engine";
+    "rpm,tps_pct,tps_raw,coolant_c,intake_c,map_kpa,batt_v,speed_kmh,inj_raw,state,engine,gear";
 
 int KLineDecoder::csv(char *out, size_t size, uint32_t now) const {
     const bool s = statusFresh(now);
-    return snprintf(out, size, "%u,%u,%u,%d,%d,%u,%.1f,%u,%u,%d,%d", rpm_, tpsPct_, tpsRaw_, ectC_, iatC_, mapKpa_,
-                    vbat_mV_ / 1000.0f, kmh_, injRaw_, s ? state_ : -1, s ? engine_ : -1);
+    const uint8_t g = gear(now);
+    return snprintf(out, size, "%u,%u,%u,%d,%d,%u,%.1f,%u,%u,%d,%d,%d", rpm_, tpsPct_, tpsRaw_, ectC_, iatC_, mapKpa_,
+                    vbat_mV_ / 1000.0f, kmh_, injRaw_, s ? state_ : -1, s ? engine_ : -1, g == TELEM_GEAR_UNKNOWN ? -1 : g);
 }
 
 void KLineDecoder::print() const {
-    Serial.printf("rpm=%u tps=%u%% tps_raw=%u ect=%dC iat=%dC map=%ukPa ecuV=%.1f speed=%ukm/h",
-                  rpm_, tpsPct_, tpsRaw_, ectC_, iatC_, mapKpa_, vbat_mV_ / 1000.0f, kmh_);
+    Serial.printf("rpm=%u tps=%u%% tps_raw=%u ect=%dC iat=%dC map=%ukPa ecuV=%.1f speed=%ukm/h gear=%c",
+                  rpm_, tpsPct_, tpsRaw_, ectC_, iatC_, mapKpa_, vbat_mV_ / 1000.0f, kmh_,
+                  gear(millis()) == TELEM_GEAR_UNKNOWN ? '-' : gear(millis()) == 0 ? 'N' : (char)('0' + gear(millis())));
 }
 #endif

@@ -18,8 +18,7 @@
 //   DiagCmd   BLE_DIAG_CMD_UUID  write: MotoScan commands, newline-terminated JSON (may be chunked).
 //   DiagEvt   BLE_DIAG_EVT_UUID  notify: MotoScan replies and sniff batches, newline-terminated
 //                             JSON in chunks of DIAG_BLE_CHUNK bytes (see motoscan.h).
-// Up to CONFIG_BT_NIMBLE_MAX_CONNECTIONS phones at once (advertising carries on while one is
-// connected), so MotoScan can join while the dash phone is connected.
+// MotoScan runs inside the MotoDash app on the same phone and connection.
 #pragma once
 #include <Arduino.h>
 

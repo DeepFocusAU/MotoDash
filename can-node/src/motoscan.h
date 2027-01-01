@@ -9,6 +9,8 @@
 //
 // Diagnostic mode safety:
 //  - Only entered on request from the phone, with the engine off, not in SIM or Wi-Fi update mode.
+//  - Read-only by default: find ECUs, read codes, ECU info. Clearing and raw requests need the
+//    phone to start the session with "readOnly":false, and MOTOSCAN_ALLOW_CLEAR 1 in the build.
 //  - Left at once if rpm appears on 0x120 (checked on every frame, also mid-request), the phone
 //    unsubscribes or disconnects, SIM / update mode starts, or after DIAG_IDLE_MS with no command.
 //  - Leaving restores listen-only mode, TX parked, transceiver held recessive.

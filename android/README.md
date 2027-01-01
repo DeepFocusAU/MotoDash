@@ -6,7 +6,7 @@ Both dashes can run at once: the CAN node sends RS-485 and Bluetooth side by sid
 
 ## Pages
 
-All of the ESP32 dash's features are ported. **Swipe down** for map view (map app + tacho strip), **swipe up** on the strip to come back. **Swipe left or right** to move through **Main → Fuel → Trip → Tyres → Diagnostics** (it wraps round). There is no separate Map page any more: the swipe-down map view is MotoNav above the tacho strip, and hiding the strip gives MotoNav the whole screen. The dash keeps reading the bike, and counting fuel and trip, behind it. The dots at the bottom show where you are. There is no Clock page: the time is in the header of every page.
+All of the ESP32 dash's features are ported. **Swipe down** for map view (map app + tacho strip), **swipe up** on the strip to come back. **Swipe left or right** to move through **Main → Fuel → Trip → Tyres → Diagnostics → MotoScan** (it wraps round; MotoScan is only there with the engine off, see [MotoScan](#motoscan-fault-codes)). There is no separate Map page any more: the swipe-down map view is MotoNav above the tacho strip, and hiding the strip gives MotoNav the whole screen. The dash keeps reading the bike, and counting fuel and trip, behind it. The dots at the bottom show where you are. There is no Clock page: the time is in the header of every page.
 
 Everything else is a touch button on the page. There are no tap sequences on the screen.
 
@@ -17,6 +17,7 @@ Everything else is a touch button on the page. There are no tap sequences on the
 | Trip | Today and Since refuel: distance, fuel, L/100, riding time, average and maximum speed | – |
 | Tyres | Front and rear pressure, temperature, reading age, sensor battery (FOBO Bike 2, TPMSII, ITPMS, SYTPMS caps) | **PAIR SENSORS**: tap a sensor in the list, then SET FRONT / SET REAR, SKIP or CANCEL |
 | Diagnostics | Link, Bluetooth, GPS sources, battery cranking history, tyre sensors heard | **LIVE \| SIM** data source (the lit half is in use, tap the other to switch; every page header shows an orange SIM tag in SIM). The CAN node follows over Bluetooth: in SIM it sends its made-up test data to the ESP32 dash too, and the "node sending" line shows what it's sending (amber if it doesn't match), **THROTTLE ON / OFF** (shows or hides the throttle bar on the main page, kept across restarts), **LIMIT ON / OFF** (shows or hides the speed limit sign on the main page and the strip, kept across restarts; off also stops the OpenStreetMap lookups, so no mobile data is used for it), **NODE UPDATE** (tap: starts the CAN node's Wi-Fi update mode, engine off; hold: the Wi-Fi name and password it joins, home Wi-Fi or the phone hotspot; the "update" line shows the status, see [can-node](../can-node/README.md#over-the-air-updates)), **BRIGHT** level (1/3, 2/3, 3/3, L/P: see [L/Power](#lpower-low-power-mode)), **CAN LOGS** (engine off: the node joins the same Wi-Fi as NODE UPDATE, the phone copies every SD card log it doesn't have yet to `files/canlogs/`, then the node's Wi-Fi goes off again; the "canlogs" line shows progress; node firmware 1.3+, see [can-node](../can-node/README.md#copying-the-logs-off-without-removing-the-card-firmware-13)), **EXIT DASH** (tap twice, stopped: closes the dash and puts the phone back to normal Android), **SETTINGS** (tap twice: maintenance) |
+| MotoScan | Fault codes from the bike, ECU and status line, engine off only (see [MotoScan](#motoscan-fault-codes)) | **SCAN** (read-only session: finds ECUs and reads codes; hold: a session that allows clearing), **READ CODES** (2 taps does the same), **NEXT ECU**, **ECU INFO** (VIN, part number, software version), **CLEAR CODES** (clearing session only, tap twice within 5 s), **STOP** (node back to listen-only) |
 
 **No link / no CAN data:**
 - **NO LINK** shows on Main when no frames come from the node.
@@ -160,3 +161,14 @@ values to put in `DashConfig.kt` (and the ESP32 dash's `config.h`).
 - **Vibration:** a big single-cylinder engine can wreck the camera's stabiliser. Use a vibration-damped mount.
 - **Heat:** a phone charging in direct sun will throttle and dim itself. Use a sun shade, and turn on Settings › Battery › Protect battery (stops charging at 85 %).
 - **Power:** feed it from switched 12 V through a quality USB-C PD supply. The screen follows that power.
+
+
+## MotoScan (fault codes)
+
+The **MotoScan** page comes after Diagnostics. It reads fault codes through the CAN node, on the same phone and the same Bluetooth link as the dash. It needs CAN node firmware 2.0 or later (see [can-node](../can-node/README.md#motoscan-fault-codes)).
+
+- **Engine off only.** The page exists only with live data and rpm at 0, and the swipes, taps and page dots skip it otherwise. If the engine starts while you're on it, the dash goes back to Main and stops the session. The node ends it by itself too, on any rpm.
+- **Read-only by default.** **SCAN** starts a read-only session: the node finds the ECUs, reads the first one's codes and can read ECU info. It refuses to clear codes or send raw requests for the whole session.
+- **Clearing is deliberate.** Hold **SCAN** for a session that allows clearing, then tap **CLEAR CODES** twice within 5 s. If the node is built with `MOTOSCAN_ALLOW_CLEAR 0`, it stays read-only and the page says so.
+- **During a session:** the node may transmit on the bike's bus, and its LED is blue. **STOP**, leaving the page, the link dropping or 5 minutes idle all put it back to listen-only.
+- **Code descriptions** are generic SAE meanings (`MotoScan.kt`). KTM/Husqvarna-specific codes show as "KTM specific": look them up in the 690/701 service manual.

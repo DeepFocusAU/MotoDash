@@ -13,6 +13,7 @@ BleLink *s_ble  = nullptr;
 MotoScan::FrameSink s_sink = nullptr;
 
 bool     s_abort = false;           // rpm seen during diagnostic mode
+bool     s_readOnly = true;         // this session: no clear, no raw requests
 bool     s_engineRunning = false;   // as passed to poll()
 uint32_t s_lastActivity = 0;
 uint8_t  s_buf[1024];
@@ -266,6 +267,10 @@ void doRead(const Ecu &e, JsonDocument &out) {
 
 void doClear(const Ecu &e, JsonDocument &out) {
     out["ecu"] = e.tx;
+    if (s_readOnly) {
+        setError(out, "clear", "read_only", "Read-only session - restart diagnostic mode with clearing allowed");
+        return;
+    }
     // The bike broadcasts rpm on 0x120; the decoder and the frame hook both watch it.
     if (s_engineRunning || s_abort) {
         setError(out, "clear", "engine_running", "Engine is running - switch it off (ignition on) and try again");
@@ -315,8 +320,9 @@ void doInfo(const Ecu &e, JsonDocument &out) {
 
 void doRaw(const Ecu &e, const char *hex, JsonDocument &out) {
     uint8_t req[8];
-    const int len = fromHex(hex ? hex : "", req, sizeof(req));
     out["ecu"] = e.tx;
+    if (s_readOnly) return setError(out, "raw", "read_only", "Raw requests need a session with clearing allowed");
+    const int len = fromHex(hex ? hex : "", req, sizeof(req));
     if (len <= 0 || len > 7) return setError(out, "raw", "bad_data", "Data must be 1-7 bytes of hex");
     const int n = request(e, req, len);
     if (n < 0) return setRequestError(out, "raw", n, req[0]);
@@ -338,16 +344,21 @@ void leaveDiag(const char *why) {
     send(out);
 }
 
-void enterDiag(bool blocked, JsonDocument &out) {
+void enterDiag(bool blocked, bool readOnly, JsonDocument &out) {
     if (s_engineRunning) return setError(out, "diag", "engine_running", "Switch the engine off (ignition on) first");
     if (blocked) return setError(out, "diag", "busy", "Not available in SIM or update mode");
+    // Read-only is fixed for the whole session: to allow clearing, stop and start again.
+    if (s_can->diagActive() && s_readOnly != readOnly)
+        return setError(out, "diag", "session_active", "Stop diagnostic mode before changing read-only");
     if (!s_can->diagActive()) {
         s_abort = false;
+        s_readOnly = readOnly;
         if (!s_can->enterDiag()) return setError(out, "diag", "can_failed", "CAN controller would not start");
         Serial.println("# MotoScan: diagnostic mode ON (engine off, node may transmit)");
     }
     out["evt"] = "diag";
     out["on"] = true;
+    out["readOnly"] = s_readOnly;
 }
 
 void pumpSniff(uint32_t now) {
@@ -389,9 +400,13 @@ void handle(const String &line, uint32_t now, bool blocked) {
         out["bike"] = BIKE_NAME;
         out["bitrate"] = 500;
         out["diag"] = s_can->diagActive();
+        out["readOnly"] = s_readOnly;
+        out["clearAllowed"] = (bool)MOTOSCAN_ALLOW_CLEAR;
         out["sniff"] = s_sniff;
     } else if (!strcmp(cmd, "diag")) {
-        if (in["on"] | false) enterDiag(blocked, out);
+        // Read-only unless the phone asks otherwise, and always read-only if the build says so.
+        const bool readOnly = !MOTOSCAN_ALLOW_CLEAR || (in["readOnly"] | true);
+        if (in["on"] | false) enterDiag(blocked, readOnly, out);
         else if (s_can->diagActive()) {
             leaveDiag("asked by phone");
             return;                     // leaveDiag sends the reply

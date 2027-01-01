@@ -248,7 +248,7 @@ Bench-test it without a bike on an Adafruit HUZZAH32 Feather: see `../tracker-te
 
 ## MotoScan (fault codes)
 
-Firmware 2.0 adds MotoScan, for the separate MotoScan phone app. It runs on this same board and firmware. No extra wiring is needed, and the node keeps sending telemetry to the dash throughout.
+Firmware 2.0 adds MotoScan, the Diagnostics screen in the MotoDash app (same phone, same BLE connection). It runs on this same board and firmware. No extra wiring is needed, and the node keeps sending telemetry to the dash throughout.
 
 | Part | What it does | Transmits on the bike's bus? |
 |------|--------------|------------------------------|
@@ -270,16 +270,16 @@ Set `MOTOSCAN_ENABLE 0` in `config.h` to build a strictly read-only node. The `s
 - `7a1e0006` DiagCmd (write): newline-terminated JSON commands
 - `7a1e0007` DiagEvt (notify): newline-terminated JSON replies, in chunks of 180 bytes
 
-The node now keeps advertising while a phone is connected, so the MotoScan phone can join alongside the dash phone.
+**Read-only by default.** A session started with `{"cmd":"diag","on":true}` can find ECUs, read codes and read ECU info only. Clearing codes and raw requests need `"readOnly":false` when the session starts, and `MOTOSCAN_ALLOW_CLEAR 1` in `config.h`. Set it to 0 and every session is read-only, whatever the app asks. Read-only can't change mid-session: stop diagnostic mode and start it again.
 
 | Command | Reply |
 |---|---|
 | `{"cmd":"ping"}` | `pong` (fw, bike, diag, sniff) |
-| `{"cmd":"diag","on":true}` / `false` | `diag` (`on`, `reason` when the node ends it) |
+| `{"cmd":"diag","on":true,"readOnly":true}` / `{"cmd":"diag","on":false}` | `diag` (`on`, `readOnly`, and `reason` when the node ends it) |
 | `{"cmd":"sniff","on":true,"id":288}` | `sniff`, then `frames` → `f:[[id,"hex"],...]` (changed IDs only) |
 | `{"cmd":"scan"}` | `scan` → `ecus:[{tx,rx,proto}]`, `framesSeen` |
 | `{"cmd":"read",tx,rx,proto}` | `dtcs` → `[{code,status,raw,mil?}]` |
-| `{"cmd":"clear",tx,rx,proto}` | `cleared`, or `error` `engine_running` |
+| `{"cmd":"clear",tx,rx,proto}` | `cleared`, or `error` `engine_running` / `read_only` |
 | `{"cmd":"info",tx,rx,proto}` | `info` → `{VIN, Part number, ...}` |
 | `{"cmd":"raw",tx,rx,data:"1902FF"}` | `raw` → `data` |
 

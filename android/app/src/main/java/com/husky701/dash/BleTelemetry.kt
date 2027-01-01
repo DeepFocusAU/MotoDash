@@ -5,7 +5,8 @@
 // link drops it scans again by itself, so key-off / key-on needs nothing from the rider.
 // It also writes the Mode characteristic (LIVE or SIM) on every connect and whenever the
 // dash's data source changes; the node goes back to LIVE by itself when the link drops.
-// The Ota characteristic starts the node's Wi-Fi update mode (see NodeOta.kt). No pairing: the
+// The Ota characteristic starts the node's Wi-Fi update mode (see NodeOta.kt). DiagCmd / DiagEvt
+// carry MotoScan's JSON lines (see MotoScan.kt; node firmware 2.0+). No pairing: the
 // dash runs in kiosk mode, where Android can't show a pairing prompt.
 // The UUIDs must match BLE_* in the CAN node's include/config.h.
 package com.husky701.dash
@@ -62,6 +63,53 @@ class BleTelemetry(
     /** What the node says it's sending, from its frames (null until one arrives). */
     var nodeSim: Boolean? = null
         private set
+
+    /** MotoScan: called on the main thread with each JSON line from the node (DiagEvt). */
+    var onDiagLine: ((String) -> Unit)? = null
+    /** The node's firmware has MotoScan (DiagCmd and DiagEvt found on this connection). */
+    var diagSupported = false
+        private set
+    private val diagOut = ArrayDeque<ByteArray>()   // chunks waiting to be written, one at a time
+    private var diagWriting = false
+    private val diagIn = StringBuilder()
+
+    /** MotoScan: sends one JSON command (a newline is added). Dropped if the link is down. */
+    fun sendDiag(json: String) {
+        val g = gatt ?: return
+        if (state != State.CONNECTED || !diagSupported) return
+        val bytes = (json + "\n").toByteArray(Charsets.UTF_8)
+        val chunk = (mtu - 3).coerceIn(20, 180)
+        var i = 0
+        while (i < bytes.size) {
+            diagOut.addLast(bytes.copyOfRange(i, minOf(i + chunk, bytes.size)))
+            i += chunk
+        }
+        if (!diagWriting) writeNextDiag(g)
+    }
+
+    private fun writeNextDiag(g: BluetoothGatt, attempt: Int = 0) {
+        val v = diagOut.firstOrNull() ?: run { diagWriting = false; return }
+        val c = g.getService(DashConfig.BLE_SERVICE)?.getCharacteristic(DashConfig.BLE_DIAG_CMD)
+            ?: run { diagOut.clear(); diagWriting = false; return }
+        diagWriting = true
+        if (!write(g, c, v)) {
+            // busy with another request (mode or update write): try again shortly
+            if (attempt < 20) main.postDelayed({ if (gatt === g && state == State.CONNECTED) writeNextDiag(g, attempt + 1) }, 100)
+            else { diagOut.clear(); diagWriting = false }
+        }
+    }
+
+    private fun diagBytes(value: ByteArray) {
+        diagIn.append(String(value, Charsets.UTF_8))
+        while (true) {
+            val nl = diagIn.indexOf("\n")
+            if (nl < 0) break
+            val line = diagIn.substring(0, nl).trim()
+            diagIn.delete(0, nl + 1)
+            if (line.isNotEmpty()) onDiagLine?.invoke(line)
+        }
+        if (diagIn.length > 8192) diagIn.setLength(0)
+    }
 
     /** The node's update-mode status (see NodeOta), or null if its firmware doesn't have one. */
     var otaStatus: String? = null
@@ -131,6 +179,9 @@ class BleTelemetry(
     /** Subscriptions done: the link is up. */
     private fun ready(g: BluetoothGatt) {
         state = State.CONNECTED
+        val svc = g.getService(DashConfig.BLE_SERVICE)
+        diagSupported = svc?.getCharacteristic(DashConfig.BLE_DIAG_CMD) != null &&
+            svc.getCharacteristic(DashConfig.BLE_DIAG_EVT) != null
         writeMode(g)
         val ota = g.getService(DashConfig.BLE_SERVICE)?.getCharacteristic(DashConfig.BLE_OTA)
         if (ota == null) otaStatus = null
@@ -200,6 +251,10 @@ class BleTelemetry(
 
     private fun retryLater() {
         otaPayload = null
+        diagSupported = false
+        diagOut.clear()
+        diagWriting = false
+        diagIn.setLength(0)
         if (NodeOta.active(otaStatus) || otaStatus == "sending Wi-Fi details")
             otaStatus = "unknown (link lost)"
         gatt?.close()
@@ -249,7 +304,15 @@ class BleTelemetry(
                     if (taps != null) subscribe(g, taps) else ready(g)
                 } else if (d.characteristic.uuid == DashConfig.BLE_TAPS) {
                     val ota = g.getService(DashConfig.BLE_SERVICE)?.getCharacteristic(DashConfig.BLE_OTA)
-                    if (ota != null) subscribe(g, ota) else ready(g)
+                    val diag = g.getService(DashConfig.BLE_SERVICE)?.getCharacteristic(DashConfig.BLE_DIAG_EVT)
+                    when {
+                        ota != null -> subscribe(g, ota)
+                        diag != null -> subscribe(g, diag)
+                        else -> ready(g)
+                    }
+                } else if (d.characteristic.uuid == DashConfig.BLE_OTA) {
+                    val diag = g.getService(DashConfig.BLE_SERVICE)?.getCharacteristic(DashConfig.BLE_DIAG_EVT)
+                    if (diag != null) subscribe(g, diag) else ready(g)
                 } else {
                     ready(g)
                 }
@@ -257,6 +320,15 @@ class BleTelemetry(
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (c.uuid == DashConfig.BLE_DIAG_CMD) {
+                main.post {
+                    // a failed chunk is dropped too: MotoScan times the command out rather than stalling here
+                    if (status != BluetoothGatt.GATT_SUCCESS) Log.i(TAG, "diag write status $status")
+                    diagOut.removeFirstOrNull()
+                    if (gatt === g) writeNextDiag(g) else diagWriting = false
+                }
+                return
+            }
             if (c.uuid != DashConfig.BLE_OTA) return
             main.post {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
@@ -313,6 +385,7 @@ class BleTelemetry(
                 }
                 // "received" is only the node clearing the written password: not a status
                 DashConfig.BLE_OTA -> NodeOta.statusText(value)?.let { otaStatus = it }
+                DashConfig.BLE_DIAG_EVT -> diagBytes(value)
             }
         }
     }

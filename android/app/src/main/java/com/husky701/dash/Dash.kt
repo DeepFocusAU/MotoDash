@@ -77,7 +77,9 @@ class Dash(
      * view). The dash stays on the page it was on; Back in MotoNav comes back to it.
      */
     enum class Page(val title: String) {
-        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), DIAG("DIAGNOSTICS")
+        MAIN("MAIN"), FUEL("FUEL"), TRIP("TRIP"), TYRES("TYRES"), DIAG("DIAGNOSTICS"),
+        /** Fault codes (MotoScan.kt). Only there with the engine off: see [scanAvailable]. */
+        SCAN("MOTOSCAN"),
         // No MAP page any more (Damien, 2026-12-13): the map is swipe down from MAIN, and hiding
         // the strip gives it the full screen, so a separate page only duplicated that.
     }
@@ -91,6 +93,9 @@ class Dash(
     val trip = TripModel(store, clock)
     val battery = BatteryMonitor(store, clock)
     val tpms = TpmsModel(store, clock)
+    val motoScan = MotoScan(send = { ble?.sendDiag(it) }, clock = clock)
+
+    init { ble?.onDiagLine = { motoScan.onLine(it) } }
 
     var source: Source = runCatching { Source.valueOf(platform.sourceName) }.getOrDefault(Source.LIVE)
         private set
@@ -141,6 +146,16 @@ class Dash(
     val alive get() = parser.alive()
     /** Link up and the node is getting frames from the bike. Everything from CAN is greyed out otherwise. */
     val canOk get() = alive && parser.latest.has(Telem.FLAG_CAN_OK)
+
+    /** The node's firmware has MotoScan (2.0+) and the link is up. */
+    val scanSupported get() = ble?.state == BleTelemetry.State.CONNECTED && ble.diagSupported
+    /**
+     * The MOTOSCAN page exists: live data, node has MotoScan, engine not running. Hidden (skipped by
+     * swipes and taps, no page dot) the moment rpm shows; the dash leaves it and stops the session.
+     */
+    val scanAvailable get() = source == Source.LIVE && scanSupported && !(alive && parser.latest.rpm > 0)
+    /** The pages a swipe or tap moves through, in order. */
+    val visiblePages get() = Page.entries.filter { it != Page.SCAN || scanAvailable }
 
     /** A sheet (fill-up, pairing) is open: swipes don't change page. */
     val overlayOpen get() = fuel.editing || tpms.pairing
@@ -193,6 +208,13 @@ class Dash(
             if (keyOnSinceMs == 0L) keyOnSinceMs = nowMs
         } else keyOnSinceMs = 0L
 
+        motoScan.tick(scanSupported)
+        if (!scanAvailable) {
+            if (motoScan.session != MotoScan.Session.OFF)
+                motoScan.stop(if (alive && t.rpm > 0) "ENGINE RUNNING - SESSION STOPPED" else null)
+            if (page == Page.SCAN) goTo(Page.MAIN)
+        }
+
         updateLowPower()
         updateBrightness()
         pickAlert(t, nowMs)
@@ -212,11 +234,20 @@ class Dash(
     // ------------------------------------------------------------ touch actions
     fun swipe(dir: Int) {
         if (overlayOpen || compact) return
-        val n = Page.entries.size
-        goTo(Page.entries[(page.ordinal + dir + n) % n])
+        stepPage(dir)
     }
 
-    private fun goTo(p: Page) { page = p }
+    private fun stepPage(dir: Int) {
+        val pages = visiblePages
+        val i = pages.indexOf(page).coerceAtLeast(0)
+        goTo(pages[(i + dir + pages.size) % pages.size])
+    }
+
+    private fun goTo(p: Page) {
+        // leaving MOTOSCAN ends the session, so the node never transmits unattended
+        if (page == Page.SCAN && p != Page.SCAN) motoScan.stop()
+        page = p
+    }
 
     fun dismissAlert() {
         val a = alert ?: return
@@ -327,12 +358,13 @@ class Dash(
                 4 -> platform.closeSplit()
             }
             else -> when (n) {
-                1 -> goTo(Page.entries[(page.ordinal + 1) % Page.entries.size])
+                1 -> stepPage(1)
                 3 -> stepBrightness()
                 2 -> when (page) {
                     Page.FUEL -> openFillUp()
                     Page.TYRES -> tpms.pairOpen()
                     Page.DIAG -> toggleSource()
+                    Page.SCAN -> motoScan.readPress()
                     else -> {}
                 }
                 4 -> when (page) {

@@ -31,19 +31,17 @@ static std::string otaSsid, otaPass;
 namespace {
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s, ble_gap_conn_desc *desc) override {
-        if (connHandle == 0xFFFF) connHandle = desc->conn_handle;   // first phone: the dash
+        connHandle = desc->conn_handle;
         // Short connection interval (7.5-15 ms units of 1.25 ms) so 25 frames/s fit easily.
         // In update mode, slow (100-200 ms): the radio is shared and Wi-Fi needs the airtime.
         if (quiet) s->updateConnParams(desc->conn_handle, 80, 160, 0, 600);
         else       s->updateConnParams(desc->conn_handle, 6, 12, 0, 400);
-        Serial.printf("# BLE: phone connected (%u)\n", (unsigned)s->getConnectedCount());
-        // Keep advertising so a second phone (MotoScan) can connect alongside the dash.
-        if (s->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::startAdvertising();
+        Serial.println("# BLE: phone connected");
     }
-    void onDisconnect(NimBLEServer *, ble_gap_conn_desc *desc) override {
+    void onDisconnect(NimBLEServer *) override {
         // NimBLE restarts advertising by itself after a disconnect.
         Serial.println("# BLE: phone disconnected");
-        if (desc->conn_handle == connHandle) connHandle = 0xFFFF;
+        connHandle = 0xFFFF;
         diagRx.clear();
         // Never left on made-up data without the phone that asked for it.
         simWanted = false;

@@ -5,7 +5,8 @@
 // Styling is a dark slate gradient, a pale sage segmented tacho that widens with rpm,
 // a red zone, a yellow gear on a grey block and thin orange accents.
 //
-// Pages (1 tap cycles): Main -> Fuel -> Trip -> Tyres -> (Map: opens MotoNav) -> Diagnostics.
+// Pages (1 tap cycles): Main -> Fuel -> Trip -> Tyres -> (Map: opens MotoNav) -> Diagnostics
+// -> MotoScan (fault codes; only with the engine off and node firmware 2.0+).
 // All logic lives in Dash; this class only draws.
 package com.husky701.dash
 
@@ -250,6 +251,7 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             Dash.Page.TRIP -> drawTrip(c)
             Dash.Page.TYRES -> drawTyres(c)
             Dash.Page.DIAG -> drawDiag(c)
+            Dash.Page.SCAN -> drawScan(c)
         }
         if (dash.page != Dash.Page.MAIN) drawPageDots(c)      // main page: the turn-by-turn row uses the bottom
         if (dash.page == Dash.Page.MAIN) {
@@ -1581,6 +1583,85 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
             primary = dash.maintenanceArmed) { dash.maintenancePress() }
     }
 
+    // ================================================================== MotoScan
+    /** Fault codes from the bike (MotoScan.kt). Dash leaves this page by itself if the engine starts. */
+    private fun drawScan(c: Canvas) {
+        drawHeader(c, "MOTOSCAN")
+        val m = dash.motoScan
+        val sessionCol = when (m.session) {
+            MotoScan.Session.CLEAR_ALLOWED -> amber
+            MotoScan.Session.READ_ONLY -> green
+            MotoScan.Session.OFF -> label
+            else -> text
+        }
+        val lines = ArrayList<Pair<String, Int>>()
+        lines += "Engine off, ignition on. Node LED is blue during a session." to label
+        lines += "session ${when (m.session) {
+            MotoScan.Session.OFF -> "off (node listen-only)"
+            MotoScan.Session.STARTING -> "starting"
+            MotoScan.Session.READ_ONLY -> "READ ONLY"
+            MotoScan.Session.CLEAR_ALLOWED -> "CLEARING ALLOWED"
+            MotoScan.Session.STOPPING -> "stopping"
+        }}" to sessionCol
+        lines += "ecu     ${m.ecu?.let { "${it.label}  (${m.ecuIndex + 1}/${m.ecus.size})" } ?: "-"}" to text
+        lines += m.status to (if (m.busy) amber else orange)
+        lines += "" to text
+        val codes = m.dtcs
+        when {
+            codes == null -> {}
+            codes.isEmpty() -> lines += "No fault codes stored" to green
+            else -> for (d in codes.take(9)) {
+                lines += "${d.code.padEnd(9)} ${d.status}${if (d.mil) "  MIL" else ""}" to
+                    (if (d.status == "pending" || d.status == "history") amber else red)
+                lines += "          ${d.text}" to label
+            }
+        }
+        if (codes != null && codes.size > 9) lines += "+ ${codes.size - 9} more" to label
+        if (m.info.isNotEmpty()) {
+            lines += "" to text
+            for ((k, v) in m.info) lines += "${k.take(12).padEnd(12)} $v" to text
+        }
+
+        mono.textAlign = Paint.Align.LEFT
+        mono.textSize = W * 0.034f
+        var y = H * 0.11f
+        for ((line, col) in lines) {
+            mono.color = col
+            c.drawText(line, W * 0.05f, y, mono)
+            y += mono.textSize * (if (line.isEmpty()) 0.28f else 1.32f)
+        }
+
+        val by = H * 0.875f
+        val bh = H * 0.055f
+        val gap = W * 0.025f
+        val bw = (W * 0.90f - gap * 2) / 3f
+        val x0 = W * 0.05f
+        val x1 = x0 + bw + gap
+        val x2 = x0 + 2 * (bw + gap)
+        val ty = by - bh - H * 0.040f
+        val idle = !m.busy
+        fun caption(x: Float, yy: Float, s: String) {
+            labels.textAlign = Paint.Align.CENTER
+            labels.textSize = H * 0.016f
+            labels.color = label
+            c.drawText(s, x + bw / 2f, yy - H * 0.010f, labels)
+        }
+        // top row: next ECU | ECU info | stop
+        button(c, x0, ty, x0 + bw, ty + bh, "NEXT ECU", enabled = idle && m.ecus.size > 1) { m.nextEcu() }
+        button(c, x1, ty, x1 + bw, ty + bh, "ECU INFO", enabled = idle && m.on && m.ecu != null) { m.infoPress() }
+        button(c, x2, ty, x2 + bw, ty + bh, "STOP", enabled = m.session != MotoScan.Session.OFF) { m.stop() }
+        caption(x2, ty, "NODE BACK TO LISTEN")
+        // bottom row: scan (hold: clearing session) | read | clear (twice)
+        button(c, x0, by, x0 + bw, by + bh, "SCAN", selected = m.on, enabled = idle,
+            hold = { m.clearSessionPress() }) { m.scanPress() }
+        caption(x0, by, "HOLD: ALLOW CLEAR")
+        button(c, x1, by, x1 + bw, by + bh, "READ CODES", enabled = idle && m.ecu != null) { m.readPress() }
+        button(c, x2, by, x2 + bw, by + bh, if (m.clearArmed) "TAP AGAIN" else "CLEAR CODES",
+            primary = m.clearArmed,
+            enabled = idle && m.session == MotoScan.Session.CLEAR_ALLOWED && m.ecu != null) { m.clearPress() }
+        caption(x2, by, if (m.session == MotoScan.Session.CLEAR_ALLOWED) "TAP TWICE" else "READ-ONLY SESSION")
+    }
+
     // ================================================================== overlays
     private fun drawHint(c: Canvas, s: String) {
         labels.textAlign = Paint.Align.CENTER
@@ -1657,13 +1738,14 @@ class DashView(context: Context, private val dash: Dash) : View(context) {
     }
 
     private fun drawPageDots(c: Canvas) {
-        val n = Dash.Page.entries.size
+        val pages = dash.visiblePages
+        val n = pages.size
         val r = W * 0.008f
         // Keep the dots clear of the gesture bar (S23 FE): the bars are hidden, but the
         // gesture handle area still sits at the very bottom of the screen.
         val y = H - maxOf(r * 4f, bottomGestureInset() + r * 2f)
         for (i in 0 until n) {
-            fill.color = if (i == dash.page.ordinal) label else faint
+            fill.color = if (pages[i] == dash.page) label else faint
             c.drawCircle(W / 2f + (i - (n - 1) / 2f) * r * 4f, y, r, fill)
         }
     }

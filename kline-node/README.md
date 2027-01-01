@@ -10,17 +10,68 @@ Both nodes send the same 42-byte telemetry frame over the same Bluetooth LE serv
 phone app treats them alike. Shared code is compiled straight from `../can-node`:
 `telemetry_packet.h` (the frame) and `ble_link.cpp` (the Bluetooth link).
 
-## Board
-Damien's PCB (rev B): ESP32-S3-WROOM-1-N16R8, USB-C on the S3's own USB (no driver), transistor
-K-Line interface (TX GPIO17, RX GPIO16), battery sense on GPIO1.
+## Boards
+| Build | Board |
+|---|---|
+| `node` | Damien's PCB (rev B): ESP32-S3-WROOM-1-N16R8, USB-C, transistor K-Line (TX GPIO17, RX GPIO16), battery sense on GPIO1 |
+| `d32pro` | LOLIN D32 Pro with a TIP120 K-Line interface: TX GPIO25, RX GPIO26 |
+
+The D32 Pro build adds what the 701 CAN node has, using the same code: SD log, Wi-Fi firmware updates,
+log download to the phone (CAN LOGS), piezo switch, crash reports on the phone, find-my-bike beacon, and an
+optional GPS (`-DNODE_HAS_GPS=1`, module TX to GPIO35).
+
+**Status of `d32pro`:** the K-Line driver, decoder and LED pass the PC tests in `../kline-bench/test`.
+Not yet compiled for the ESP32 or run on hardware.
 
 ## Build and upload
-    pio run -e node -t upload        # over USB-C
-    pio run -e selftest -t upload    # no bike: made-up ECU data over Bluetooth
-Serial monitor at 115200: `s` = status, `d` = raw K-Line dump on/off.
+    pio run -e node -t upload               # rev B PCB, over USB-C
+    pio run -e d32pro -t upload             # D32 Pro, over USB (the first time)
+    pio run -e d32pro_ota -t upload         # D32 Pro, over Wi-Fi: tap NODE UPDATE on the phone first
+    pio run -e d32pro_selftest -t upload    # no bike: made-up ECU data over Bluetooth and to SD
+
+For Wi-Fi updates, copy `secrets.example.ini` to `secrets.ini` and set `ota_password` before the first USB
+upload. The rest is as for the 701: see "Over-the-air updates" in `../can-node/README.md`, with
+`kline-node.local` as the name.
+
+Serial monitor at 115200: `s` = status, `d` = raw K-Line dump on/off, `w` = Wi-Fi networks in range (D32 Pro).
+
+## LED (D32 Pro)
+| LED | Meaning | 701 node |
+|---|---|---|
+| Steady on | ECU data good, phone connected | Green |
+| One short flash every 2 s | ECU data good, no phone yet | Green |
+| Three flashes, pause | No answer from the ECU | Red |
+| Rapid blinking | No SD card, or it can't be written | Amber |
+| Slow even blink | Made-up data (SIM) | Flashing |
+| Two flashes, pause | Wi-Fi update mode | |
+| On, with a short gap every second | Firmware upload under way | |
+
+## Expected data
+From other Hondas' tables. **Confirm on the CRF450RL.**
+
+| Value | Table, byte | Conversion | Phone | SD log |
+|---|---|---|---|---|
+| RPM | 0x11, 0-1 | high byte first | yes | yes |
+| Throttle | 0x11, 3 | raw / `KLINE_TPS_RAW_MAX` | yes | yes, and raw |
+| Coolant | 0x11, 5 | - 40 degC | yes | yes |
+| Intake air | 0x11, 7 | - 40 degC | no field | yes |
+| Manifold pressure | 0x11, 9 | kPa | no field | yes |
+| Battery | 0x11, 12 | / 10 V | yes | yes |
+| Speed | 0x11, 13 | km/h | yes | yes |
+| Injector time? | 0x11, 14-15 | unknown | no | raw |
+| Neutral / stand | 0xD1, 0 | 0 in gear, 1 neutral or clutch in, 3 stand down | sent, not shown yet | yes |
+| Engine running | 0xD1, 4 | not 0 | no field | yes |
+
+"Sent, not shown yet": the app's Honda profile (`Bike.kt`) doesn't list STAND or GEAR.
+
+## SD log (D32 Pro)
+`LOGnnnnn.CSV`, in the 701 log's format: `ms,id,data`.
+
+    1234,K11,0BB8...          raw bytes of table 0x11, every read
+    1234,DEC,3000,45,72,...   decoded values, 5 times a second; the COL line at the top names them
 
 ## Honda protocol
-Wake: line low 70 ms, high 130 ms, then 10400 baud. `FE 04 FF FF`, then `72 05 00 F0 99`
+Wake: line low 70 ms, high 130 ms, then 10400 baud. `FE 04 FF FF` (or `FE 04 72 8C`, tried in turn), then `72 05 00 F0 99`
 (ECU answers `02 04 00 FA`). Poll table 0x11 (`72 05 71 11 07`), falling back to 0x10.
 The byte layout is in `src/honda_decode.cpp`; confirm it on the bike with the raw dump.
 

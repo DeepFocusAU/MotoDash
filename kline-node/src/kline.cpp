@@ -5,13 +5,18 @@
 static HardwareSerial &K = Serial1;
 
 static void startUart() {
-    K.begin(KLINE_BAUD, SERIAL_8N1, PIN_KLINE_RX, PIN_KLINE_TX, KLINE_RX_INVERT != 0);
-    // TX inversion is set separately (begin() only inverts both together).
+    // RX only at first: begin() would idle TX high, which on an inverted driver pulls the line low
+    // for a moment and looks like a start bit to the ECU. TX joins once its inversion is set.
+    K.begin(KLINE_BAUD, SERIAL_8N1, PIN_KLINE_RX, -1);
     uart_set_line_inverse(UART_NUM_1,
         (KLINE_TX_INVERT ? UART_SIGNAL_TXD_INV : 0) | (KLINE_RX_INVERT ? UART_SIGNAL_RXD_INV : 0));
+    uart_set_pin(UART_NUM_1, PIN_KLINE_TX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 }
 
 void KLine::begin() {
+    // Let go of the line straight away.
+    pinMode(PIN_KLINE_TX, OUTPUT);
+    digitalWrite(PIN_KLINE_TX, KLINE_TX_INVERT ? LOW : HIGH);
     st_ = KLineStats();
 }
 
@@ -54,15 +59,32 @@ bool KLine::wake() {
     digitalWrite(PIN_KLINE_TX, KLINE_TX_INVERT ? LOW : HIGH);   // K-Line high
     delay(KLINE_WAKE_HIGH_MS);
     startUart();
-    static const uint8_t wakeMsg[] = {0xFE, 0x04, 0xFF, 0xFF};
+    static const uint8_t wakeMsg[2][4] = {{0xFE, 0x04, 0xFF, 0xFF}, {0xFE, 0x04, 0x72, 0x8C}};
     static const uint8_t initMsg[] = {0x72, 0x05, 0x00, 0xF0, 0x99};
-    send(wakeMsg, sizeof(wakeMsg));
+    send(wakeMsg[altWake_ ? 1 : 0], 4);
     delay(200);
     send(initMsg, sizeof(initMsg));
     uint8_t r[8];
     const int n = reply(r, sizeof(r));
     st_.awake = (n == 4 && r[2] == 0x00);    // 02 04 00 FA
+    if (!st_.awake) altWake_ = !altWake_;
     return st_.awake;
+}
+
+int KLine::request(uint8_t t, uint8_t *data, int max) {
+    uint8_t req[5] = {0x72, 0x05, 0x71, t, 0};
+    req[4] = (uint8_t)(0x100 - sum(req, 4));
+    send(req, 5);
+    uint8_t r[64];
+    const int n = reply(r, sizeof(r));
+    if (n < 5 || r[2] != 0x71 || r[3] != t) return -1;
+    const int len = min(n - 5, max);
+    memcpy(data, &r[4], len);
+    return len;
+}
+
+int KLine::readOnce(uint8_t table, uint8_t *data, int max) {
+    return st_.awake ? request(table, data, max) : -1;
 }
 
 int KLine::readTable(uint8_t *data, int max) {
@@ -71,17 +93,11 @@ int KLine::readTable(uint8_t *data, int max) {
     const uint8_t first = st_.table ? st_.table : KLINE_TABLE;
     for (int attempt = 0; attempt < 2; attempt++) {
         const uint8_t t = attempt == 0 ? first : (first == KLINE_TABLE ? KLINE_TABLE_ALT : KLINE_TABLE);
-        uint8_t req[5] = {0x72, 0x05, 0x71, t, 0};
-        req[4] = (uint8_t)(0x100 - sum(req, 4));
-        send(req, 5);
-        uint8_t r[64];
-        const int n = reply(r, sizeof(r));
-        if (n >= 5 && r[2] == 0x71 && r[3] == t) {
+        const int len = request(t, data, max);
+        if (len >= 0) {
             st_.table = t;
             st_.replies++;
             fails_ = 0;
-            const int len = min(n - 5, max);
-            memcpy(data, &r[4], len);
             return len;
         }
         if (st_.table) break;                // a known-good table failed once: just retry later

@@ -13,6 +13,10 @@ public:
     bool fresh(uint32_t nowMs) const;
     uint16_t ecuVbatMv() const { return vbat_mV_; }
     void print() const;   // decoded values, for the status line
+    // The same values as CSV, for the SD log. Column names: CSV_COLUMNS. Returns the length.
+    int  csv(char *out, size_t size, uint32_t nowMs) const;
+    static const char *const CSV_COLUMNS;
+    uint16_t rpm() const { return rpm_; }
 
 private:
     uint32_t lastMs_ = 0;
@@ -23,4 +27,11 @@ private:
     uint8_t  mapKpa_ = 0;
     uint16_t vbat_mV_ = 0;
     uint8_t  kmh_ = 0;
+    uint8_t  tpsRaw_ = 0;
+    uint16_t injRaw_ = 0;        // thought to be injector pulse width: not confirmed, logged only
+    uint32_t statusMs_ = 0;
+    bool     anyStatus_ = false;
+    uint8_t  state_ = 0;         // table 0xD1: 0 in gear, 1 neutral (or clutch in), 3 side stand down
+    uint8_t  engine_ = 0;
+    bool     statusFresh(uint32_t nowMs) const { return anyStatus_ && nowMs - statusMs_ < 2000; }
 };

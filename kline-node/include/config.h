@@ -14,11 +14,37 @@
 #error "Unknown BIKE_PROFILE for the K-Line node"
 #endif
 
-// ---------------- K-Line (transistor interface, DISCRETE_KLINE) -----
+// ---------------- Board ----------------------------------------
+// Rev B PCB (ESP32-S3) by default. -DBOARD_D32PRO=1 (env:d32pro) = LOLIN D32 Pro with a TIP120
+// K-Line interface: adds SD log, Wi-Fi updates and log download, status LED and piezo switch,
+// with the same code as the 701 CAN node (../can-node).
+#ifdef BOARD_D32PRO
+#define BOARD_NAME         "LOLIN D32 Pro"
+#define PIN_KLINE_TX       25
+#define PIN_KLINE_RX       26
+#define PIN_STATUS_LED     5        // on-board LED, on = LOW
+#define NODE_HAS_SD        1
+#define NODE_HAS_WIFI      1
+#define NODE_HAS_TAPS      1
+#ifndef NODE_HAS_GPS
+#define NODE_HAS_GPS       0        // 1 = NEO-6M fitted: module TX -> GPIO35. The phone has its own GPS
+#endif
+#else
+#define BOARD_NAME         "MotoDash K-Line PCB rev B"
 #define PIN_KLINE_TX       17
 #define PIN_KLINE_RX       16
+#define NODE_HAS_SD        0
+#define NODE_HAS_WIFI      0
+#define NODE_HAS_TAPS      0
+#define NODE_HAS_GPS       0
+#endif
+#if NODE_HAS_WIFI && !NODE_HAS_SD
+#error "NODE_HAS_WIFI needs NODE_HAS_SD: the log server reads the SD log"
+#endif
+
+// ---------------- K-Line (transistor interface, DISCRETE_KLINE) -----
 #define KLINE_BAUD         10400
-// Rev B board (hardware/revB): TX drives the base of Q1 (MMBT3904 NPN), whose collector pulls the
+// Both boards: TX drives an NPN base (rev B: Q1 MMBT3904. D32 Pro: TIP120), whose collector pulls the
 // K-Line low, so a HIGH on TX = line LOW: inverted. RX comes from the K-Line through a resistor
 // divider with BAT54S clamps: same polarity, not inverted.
 #define KLINE_TX_INVERT    1
@@ -30,12 +56,21 @@
 #define KLINE_FRESH_MS     1000     // no good reply this long: data shown as unknown, then re-init
 #define KLINE_TABLE        0x11     // main data table; falls back to KLINE_TABLE_ALT
 #define KLINE_TABLE_ALT    0x10
+#define KLINE_TABLE_STATUS 0xD1     // neutral / stand / engine running, on other Hondas
+#define KLINE_STATUS_MS    500      // how often it's read. Dropped until the next wake-up if it never answers
+// Raw throttle value at full throttle. 160 = the 1.6 per % used so far; another Honda project gives
+// 0-121. Check: key on, engine off, full throttle, and read tps_raw in the status line.
+#define KLINE_TPS_RAW_MAX  160
 
 // ---------------- Battery sense ------------------------------
 // Bike 12 V -> VBAT_R_TOP -> GPIO1 -> VBAT_R_BOTTOM -> GND. Set the resistors to the board's
 // BOM and compare with a multimeter (VBAT_CAL). The ECU's own battery reading is used instead
 // whenever K-Line data is fresh.
+#ifdef BOARD_D32PRO
+#define PIN_VBAT           -1       // no divider fitted: battery voltage comes from the ECU only
+#else
 #define PIN_VBAT           1
+#endif
 #define VBAT_R_TOP         100.0f   // kOhm, R20 (100k 1%) on rev B
 #define VBAT_R_BOTTOM      15.0f    // kOhm, R21 (15k 1%) on rev B: 16 V reads 2.09 V at the pin
 #define VBAT_CAL           1.000f
@@ -54,8 +89,40 @@
 #define BLE_OTA_UUID       "7a1e0005-4b8f-4c1e-9a70-701d45a00001"
 #define FRAME_MS           40       // 25 frames/s to the phone, like the CAN node
 
-// No Wi-Fi updates on this node yet: upload over USB-C. NODE UPDATE on the phone says so.
+// ---------------- SD card log (../can-node/src/sdlog.h) -------------
+#ifdef BOARD_D32PRO
+#define PIN_SD_MISO        19
+#define PIN_SD_MOSI        23
+#define PIN_SD_SCLK        18
+#define PIN_SD_CS          4
+#endif
+#define SD_SPI_HZ          20000000
+#define SD_BUFFER_BYTES    16384    // about 10 s of K-Line traffic
+#define SD_FLUSH_MS        2000     // at most this much log is lost when the key goes off
+#define SD_MOUNT_TRIES     6
+#define SD_MOUNT_RETRY_MS  500
+#define SD_MIN_FREE_BYTES  (128ULL * 1024 * 1024)
+#define SD_ROOM_CHECK_MS   30000
+#define LOG_DECODED_MS     200      // one readable line of decoded values this often
+
+// ---------------- Piezo switch (../can-node/src/taps.h) -------------
+#define PIN_TAP_SWITCH     32       // pulses to GND. 3.3 V max
+#define TAP_QUIET_MS       40
+#define TAP_GAP_MS         450
+#define TAP_MAX            4
+
+// ---------------- GPS, optional (../can-node/src/gps.h) -------------
+#define PIN_GPS_RX         35
+#define GPS_BAUD           9600
+#define GPS_FRESH_MS       5000
+#define GPS_TIME_ZONE      "AEST-10AEDT,M10.1.0,M4.1.0/3"
+
+// ---------------- Wi-Fi updates (../can-node/src/wifi_ota.h) --------
+// D32 Pro only. The rev B PCB uploads over USB-C, and NODE UPDATE on the phone says so.
+#define OTA_HOSTNAME       "kline-node"     // reached as kline-node.local
+#define OTA_CONNECT_MS     30000
+#define OTA_IDLE_MS        600000
 #ifndef OTA_PASSWORD
 #define OTA_PASSWORD       ""
 #endif
-#define FW_VERSION         "K0.1"
+#define FW_VERSION         "K1.0"   // K1.0: D32 Pro board, SD log, Wi-Fi updates, LED, status table, K-Line in its own task
